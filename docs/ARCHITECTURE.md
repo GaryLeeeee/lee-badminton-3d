@@ -1,0 +1,61 @@
+# 技术架构与联机协议
+
+[返回首页](../README.md) · [开发接入](DEVELOPMENT.md) · [打包与分发](PACKAGING.md)
+
+单机和联机共用同一个 TypeScript 比赛引擎。单机由浏览器推进比赛，联机由开房电脑上的 Node.js 服务统一判定得分。客户端发送按键，按收到的状态绘制画面。
+
+```mermaid
+flowchart LR
+    K["键盘"] --> C["客户端"]
+    C -->|本地输入| L["本地 Match"]
+    L --> V["Three.js 场景与 HUD"]
+    C -->|WebSocket 输入| H["房间 Hub"]
+    H --> M["服务端 Match"]
+    M -->|状态快照| N["客户端插值"]
+    N --> V
+    D["局域网发现"] -->|UDP 房间列表| H
+```
+
+## 按需求找代码
+
+| 修改目标 | 入口 | 职责 |
+| --- | --- | --- |
+| 按键、菜单、比分 | [input.ts](../src/client/input.ts) · [ui.ts](../src/client/ui.ts) · [hud.ts](../src/client/hud.ts) | 玩家按键分配、房间界面、回合提示与计分板 |
+| 比赛规则、机器人 | [model.ts](../src/game/model.ts) · [sim.ts](../src/game/sim.ts) | 状态类型、双打轮转、接球分工、难度与计分 |
+| 球路与判罚 | [flight.ts](../src/game/flight.ts) | 按球种计算阻力与轨迹，判断触网、落点和发球区 |
+| 画面与音效 | [stage.ts](../src/visuals/stage.ts) · [athlete.ts](../src/visuals/athlete.ts) · [audio.ts](../src/client/audio.ts) | Three.js 渲染、球员动作、画质调整与 Web Audio 音效 |
+| 联机与重连 | [net.ts](../src/client/net.ts) · [protocol.ts](../src/game/protocol.ts) · [hub.ts](../src/server/hub.ts) | 消息类型、座位管理、准备、快照和断线接管 |
+| 本机服务 | [main.ts](../src/server/main.ts) · [http.ts](../src/server/http.ts) · [discovery.ts](../src/server/discovery.ts) | 启动参数、HTTP 静态资源、WebSocket 升级、UDP 广播 |
+| 桌面入口 | [App.swift](../native/App.swift) · [package.mjs](../scripts/package.mjs) | Mac 用 WKWebView 加载本机页面，Windows 用命令脚本拉起默认浏览器 |
+
+## 比赛如何推进
+
+- `Match.step()` 每次推进 1/90 秒，按发球、对打、得分、下一次发球或结算切换。联机默认每 3 步发布一次快照，击球或阶段变化时额外同步。
+- 座位从 0 开始，蓝队为 0、2，橙队为 1、3。双打根据预计接球点分配追球者，队友负责补位。机器人难度影响反应时间、移动速度、选球和击球误差。
+- 客户端在相邻快照间插值。跨击球、阶段变化和暂停时直接使用新状态，避免把前后两条球路连成一条。
+
+## WebSocket 接入
+
+使用与游戏页面同一主机和端口的 `ws://<主机>:<端口>/play`。消息为 JSON 文本，当前协议版本为 1。可在开发环境用下面的步骤核对实现。
+
+| 顺序 | 客户端请求 | 服务器响应与约束 |
+| --- | --- | --- |
+| 1. 连接 | 建立 WebSocket | `hello` 返回 `v`、`local` 和 `addresses`。只有本机客户端可建房。 |
+| 2. 建房或加入 | 房主发 `create`，访客发 `browse` 查询后用 `join` 加入 | `list` 返回房间列表。成功入房后，`welcome` 返回自己的 `id`、重连 `token` 和 `room`。 |
+| 3. 准备 | `move` 换位，房主用 `bot` 或 `fill` 补位，访客发 `ready` | `room` 广播阵容。座位全满、在线且访客均已准备后，房主发送 `start`。 |
+| 4. 对战 | `input` 携带当前 `round` 和输入状态 | `sync` 返回 `state` 与 `round`。每次新击球递增 `seq`，过期局次的输入会被忽略。 |
+| 5. 暂停或恢复 | 房主发 `pause` 或 `reset`，断线客户端用 `code` 和 `token` 发 `resume` | `reset` 让所有人回到房间。失败时读取 `notice.text`，离房时处理 `left`。 |
+
+房主可用以下消息创建一间 11 分制的双打房间。球场编号 0、1、2 对应蔚蓝海岸、落日海湾和星夜球场。
+
+```json
+{"type":"create","name":"小羽","rules":{"doubles":true,"target":11,"venue":0}}
+```
+
+可运行的四客户端接入示例见 [network.test.ts](../tests/network.test.ts)。邀请链接格式为 `http://192.168.1.20:3789/#join=ABC234`，其中地址、端口和房间码以实际房间为准。
+
+## 数据与网络范围
+
+房间和比分保存在服务进程内，服务退出后清空。浏览器在 `localStorage` 保存个人偏好，在 `sessionStorage` 保存重连信息。房主移交只会更换操作权限，服务仍在最初开房的电脑上运行。
+
+服务默认监听 `0.0.0.0`，按 [privateHost](../src/game/protocol.ts) 检查 IPv4 来源。房间信息可被局域网内其他玩家发现，HTTP 与 WebSocket 明文传输。请在可信局域网使用，避免将端口暴露到公网或分享含重连令牌的日志。

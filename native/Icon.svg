@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <defs>
+   <linearGradient id="box" x2="0.85" y2="1" x1="0.15" y1="0">
+     <stop stop-color="#2084ff"/><stop offset=".38" stop-color="#1550ad"/><stop offset="1" stop-color="#06162f"/>
+   </linearGradient>
+   <linearGradient id="flight" x1=".5" y1="0" x2="0" y2=".9"><stop stop-color="#eaff85"/><stop offset="1" stop-color="#b3fa27"/></linearGradient>
+   <linearGradient id="cork" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d2edff"/></linearGradient>
+   <clipPath id="cut"><rect x="91" y="91" width="842" height="842" rx="196"/></clipPath>
+   <filter id="dark"><feGaussianBlur stdDeviation="12"/></filter>
+ </defs>
+ <rect x="91" y="110" width="842" height="836" rx="196" fill="#061432" opacity=".34" filter="url(#dark)"/>
+ <g clip-path="url(#cut)">
+  <rect x="91" y="91" width="842" height="842" fill="url(#box)"/>
+  <g fill="#47c2ff" opacity=".19" transform="skewX(-29)">
+    <rect x="212" width="166" height="990"/><rect x="427" width="36" height="990"/>
+    <rect x="1021" width="241" height="990"/><rect x="1280" width="47" height="990"/>
+  </g>
+  <path d="M194 315h181l-46 37H160zm86-74h195l-49 36H247z" fill="#d7fc52"/>
+  <g transform="translate(43 36) rotate(-6 512 512)">
+   <g fill="url(#flight)">
+    <path d="m202 438 275-197 219-26-379 271z"/>
+    <path d="m340 508 394-276 60 75-377 279z"/>
+    <path d="m438 611 370-270-10 189-274 168z"/>
+   </g>
+   <path d="m182 476 296 244-37 40-292-245z" fill="#fff"/>
+   <path d="m139 552 265 230C240 903 37 717 139 552Z" fill="url(#cork)"/>
+  </g>
+ </g>
+ <rect x="94" y="94" width="836" height="836" rx="194" fill="none" stroke="#fff" stroke-width="5" opacity=".28"/>
+</svg>

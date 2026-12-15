@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07152f">
+<title>飞羽对决 · Feather Rush</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c2047'/%3E%3Cpath d='M44 9L16 30l19 18 23-30-4-11zM12 34A12 12 0 0029 52z' fill='%23d4ff43'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+<canvas id="court" aria-label="3D 羽毛球场"></canvas>
+<main id="ui"></main>
+<div id="hud" hidden></div>
+<div id="popup"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="loading"><div><b>FEATHER <em>RUSH</em></b><div class="loader"></div><span>球场准备中</span></div></div>
+<noscript>请开启浏览器 JavaScript 以运行游戏。</noscript>
+<script src="game.js" defer></script>
+</body>
+</html>

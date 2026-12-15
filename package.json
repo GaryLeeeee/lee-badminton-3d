@@ -1,0 +1,36 @@
+{
+  "name": "feather-rush",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "飞羽对决 · 3D 单打、双打、局域网羽毛球",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "start": "node dist/server.cjs --open",
+    "serve": "node dist/server.cjs",
+    "dev": "npm run build && npm run start",
+    "test": "node scripts/test.mjs",
+    "test:browser": "npm run build && node scripts/browser.mjs local && node scripts/browser.mjs keyboard && node scripts/browser.mjs multi && node scripts/browser.mjs four",
+    "test:lan": "npm run build && node scripts/lancheck.mjs",
+    "package": "npm run build && sh scripts/runtimes.sh && node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/rajdhani": "^5.3.1",
+    "lucide": "^1.91.0",
+    "three": "^0.180.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.180.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.25.12",
+    "playwright-core": "^1.56.1",
+    "typescript": "^5.9.3"
+  }
+}

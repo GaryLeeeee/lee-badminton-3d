@@ -1,0 +1,57 @@
+import type { Input, Rules, Seat, Skill, State } from './model'
+
+export const PORT=3789, DISCOVERY_PORT=43789
+export type RoomStage='lobby'|'playing'|'ended'
+export type Room = {
+  code:string; host:string; rules:Rules; seats:(Seat|null)[]; status:RoomStage
+  paused:boolean; waiting:string[]; round:number
+}
+export type RoomCard = { code:string; title:string; occupied:number; cap:2|4; target:number; address:string }
+export type ServerMessage =
+  | {type:'hello'; addresses:string[]; local:boolean; v:1}
+  | {type:'list'; rooms:RoomCard[]}
+  | {type:'welcome'; id:string; token:string; room:Room}
+  | {type:'room'; room:Room}
+  | {type:'sync'; state:State; round:number}
+  | {type:'notice'; text:string; reason?:'expired'|'notfound'}
+  | {type:'left'; text:string}
+  | {type:'pong'; sent:number}
+export type Request =
+  | {type:'browse'}
+  | {type:'ping'; sent:number}
+  | {type:'create'; name:string; rules:Rules}
+  | {type:'join'; name:string; code:string}
+  | {type:'resume'; token:string; code:string}
+  | {type:'leave'}
+  | {type:'move'; at:number}
+  | {type:'ready'; ready:boolean}
+  | {type:'bot'; at:number; level:Skill|0}
+  | {type:'fill'; level:Skill}
+  | {type:'kick'; at:number}
+  | {type:'rules'; rules:Rules}
+  | {type:'start'}
+  | {type:'input'; input:Input; round:number}
+  | {type:'pause'; paused:boolean}
+  | {type:'reset'}
+export function canStart(room:Room) {
+  return room.seats.every(seat=>seat?.online && (seat.ready||seat.id===room.host)) && room.status==='lobby'
+}
+export function privateHost(ip:string) {
+  const p=ip.split('.')
+  if (p.length!==4 || p.some(x=>!/^\d{1,3}$/.test(x) || +x>255)) return false
+  const [a,b]=p.map(Number)
+  return a===10 || a===127 || (a===192 && b===168) || (a===172 && b>=16 && b<=31) ||
+    (a===169 && b===254) || (a===100 && b>=64 && b<=127)
+}
+export const codePattern=/^[A-Z2-9]{6}$/
+export function parseInvite(raw:string) {
+  const value=raw.trim()
+  if(codePattern.test(value.toUpperCase()))return {address:'',code:value.toUpperCase()}
+  try{
+    const u=new URL(/^http:\/\//i.test(value)? value : 'http://'+value)
+    if(u.protocol!=='http:' || (!privateHost(u.hostname) && u.hostname!=='localhost') || u.username||u.password) return null
+    const code=(new URLSearchParams(u.hash.slice(1)).get('join')||u.searchParams.get('join')||u.pathname.replace(/^\//,'')).toUpperCase()
+    if(code && !codePattern.test(code))return null
+    return {address:u.host+(u.port||/^https?:\/\//i.test(value)?'':':'+PORT),code}
+  }catch{return null}
+}

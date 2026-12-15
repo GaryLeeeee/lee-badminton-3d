@@ -1,0 +1,146 @@
+import { icon, square, esc, mode, duration, fmt } from './ui'
+import { teamOf, reasonText, names, type State } from '../game/model'
+import { canReach } from '../game/sim'
+import type { Prefs, Session } from './prefs'
+import type { Stage } from '../visuals/stage'
+
+const teamName=['蓝队','橙队']
+const key=(v:string)=>`<kbd>${v}</kbd>`
+const qs=<E extends HTMLElement=HTMLElement>(parent:HTMLElement,sel:string)=>parent.querySelector<E>(sel)!
+const field=(el:HTMLElement,text:string)=>{if(el.textContent!==text)el.textContent=text}
+const mark=(el:HTMLElement,flag:boolean)=>{if(el.hidden===flag)el.hidden=!flag}
+export class HUD {
+  private labels:HTMLElement[]=[]
+  private points:HTMLElement[]=[]
+  private rows:HTMLElement[]=[]
+  private time:HTMLElement
+  private shots:HTMLElement
+  private speed:HTMLElement
+  private serve:HTMLElement
+  private point:HTMLElement
+  private ping:HTMLElement
+  private controls:HTMLElement
+  private cooldown:HTMLElement
+  private assist:HTMLElement
+  private lastScore=''
+  private lastServe=''
+  private lastHits=-1
+  private lastSound=true
+  constructor(readonly root:HTMLElement,private session:Session,prefs:Prefs) {
+    const {rules,seats,me,second,online}=session
+    const own=teamOf(me)
+    const team=(t:number)=>{
+      const roster=seats.filter((_,i)=>teamOf(i)===t).map(player=>esc(player.name)).join(' / ')
+      return `<div class="score-strip team${t}" id="side${t}"><i></i><span>${roster}</span><small>${icon('Shuttlecock',16)}</small><b>0</b></div>`
+    }
+    root.hidden=false
+    root.innerHTML=`<aside class="score"><div class="score-label"><em>${mode(rules.doubles)} · ${rules.target} 分制</em><time>00:00</time></div>
+    ${team(own)}${team(1-own)}</aside>
+    <div class="play-tools"><span id="ping" ${online?'':'hidden'}></span>
+      ${square('sound',prefs.sound?'关闭音效':'开启音效',prefs.sound?'Volume2':'VolumeX',19)}
+      ${square('pause','菜单 (Esc)','Pause',21)}
+    </div>
+    <div class="player-labels">${seats.map((seat,i)=>`<div data-i="${i}" class="label team${teamOf(i)} ${i===me?'my-label':i===second?'p2-label':''}">
+      ${i===me?(second!==-1?'P1':'我'):i===second?'P2':(seat.bot?icon('Bot',13):'')+esc(seat.name)}</div>`).join('')}</div>
+    <div class="rally-info"><div class="shots" hidden></div><div class="speed" hidden></div></div>
+    <div class="point" hidden></div><div class="service-prompt" hidden></div><div class="swing-tip" hidden></div>
+    <div class="control-hints">
+      <span>${key('WASD')} 移动</span><span>${key('空格')} 击球</span>
+      <span>${key('J')} 高远</span><span>${key('K')} 吊球</span><span>${key('L')} 杀球</span>
+      <span class="dash">${key('Shift')}<b>冲刺</b></span>
+      ${second!==-1?`<span class="p-two">P2　方向键移动 · 回车击球 · , . / 切换球路</span>`:''}
+    </div>`
+    this.labels=Array.from(root.querySelectorAll('.label'));this.rows=[qs(root,'#side0'),qs(root,'#side1')]
+    this.points=this.rows.map(el=>qs(el,'b'))
+    this.time=qs(root,'time');this.serve=qs(root,'.service-prompt');this.point=qs(root,'.point')
+    this.speed=qs(root,'.speed');this.shots=qs(root,'.shots')
+    this.ping=qs(root,'#ping');this.controls=qs(root,'.control-hints')
+    this.cooldown=qs(root,'.dash b');this.assist=qs(root,'.swing-tip')
+    this.lastSound=prefs.sound
+  }
+  draw(stage:Stage,s:State,prefs:Prefs,ping:number) {
+    const {me,seats,second,rules}=this.session
+    const own=teamOf(me),serving=s.phase==='serve',point=s.phase==='point',rally=s.phase==='rally'
+    field(this.time,duration(s.elapsed))
+    if(!this.ping.hidden)field(this.ping,ping>=0?ping+' ms':'联机')
+    if(this.lastSound!==prefs.sound) {
+      const sound=qs(this.root,'[data-act="sound"]')
+      sound.innerHTML=icon(prefs.sound?'Volume2':'VolumeX',19)
+      sound.setAttribute('aria-label',prefs.sound?'关闭音效':'开启音效')
+      sound.title=sound.getAttribute('aria-label')!
+      this.lastSound=prefs.sound
+    }
+    for(let n=0;n<2;n++){
+      field(this.points[n],String(s.score[n]))
+      this.rows[n].classList.toggle('serving',teamOf(s.serve)===n)
+      this.rows[n].classList.toggle('scoring',point&&s.winner===n)
+    }
+    const orb=stage.project(s.ball.x,s.ball.y,s.ball.z,me)
+    const nearBaseline=rally && orb.y>innerHeight*.76 && Math.abs(orb.x-innerWidth*.5)<innerWidth*.36
+    this.controls.classList.toggle('avoid',nearBaseline)
+    this.assist.classList.toggle('avoid',nearBaseline)
+    const placed:{x:number;y:number}[]=[]
+    for (const i of [me,...s.players.map(p=>p.i).filter(i=>i!==me)]) {
+      const p=s.players[i],label=this.labels[i]
+      if(!p||!label)continue
+      const local=i===me||i===second
+      const {x,y}=stage.project(p.x,2.15,p.z,me)
+      const overlaps=placed.some(pt=>Math.abs(x-pt.x)<85&&Math.abs(y-pt.y)<36)
+      const nearBall=rally&&Math.abs(x-orb.x)<67&&Math.abs(y-15-orb.y)<47
+      const show=prefs.labels && !point&&!nearBall&&!overlaps&&(local||serving||rules.doubles)
+      mark(label,show)
+      if(show){
+        placed.push({x,y});label.style.left=x.toFixed(1)+'px';label.style.top=y.toFixed(1)+'px'
+        const badge=serving?(i===s.serve?'发球':i===s.receive?'接发':''):''
+        if(label.dataset.badge!==badge){
+          label.dataset.badge=badge
+          const identity=i===me?(second!==-1?'P1':'我'):i===second?'P2':(seats[i].bot?icon('Bot',13):'')+esc(seats[i].name)
+          label.innerHTML=identity+(badge?' · '+badge:'')
+        }
+      }
+    }
+    mark(this.point,point)
+    const score=s.score.join('-')
+    if(point&&s.winner!==-1&&score!==this.lastScore){
+      this.lastScore=score
+      const t=s.winner
+      const title=second!==-1?teamName[t]+'得分':t===own?'我方得分':'对方得分'
+      this.point.className='point team'+t
+      this.point.innerHTML=`<span>${s.reason?reasonText[s.reason]:''} · ${s.combo} 拍</span><strong>${title} <i>+1</i></strong><b>${s.score[own]} <em>:</em> ${s.score[1-own]}</b>`
+    }
+    const localServe=s.serve===me||s.serve===second
+    const remaining=s.limit?Math.max(0,Math.ceil(s.limit-s.timer)):0
+    mark(this.serve,serving)
+    const token=[s.serve,remaining,prefs.assist,s.hits,localServe].join('-')
+    if(serving&&this.lastServe!==token){
+      this.lastServe=token
+      const prompt=localServe?`${second!==-1?(s.serve===me?'P1':'P2'):''} 按 ${key(s.serve===me?'空格':'回车')} 发球`:
+        `${icon('Shuttlecock',18)} 等待 ${esc(seats[s.serve].name)} 发球`
+      const mini=localServe&&s.hits===0?'来球时再按一次击球键回击':''
+      this.serve.innerHTML=`<div>${prompt}${remaining>0?`<b>${remaining}s</b>`:''}</div>${mini?'<small>'+mini+'</small>':''}`
+    }
+    const chase=s.chase,lead=s.players[chase]
+    const localChase=chase===me||chase===second
+    const windowOpen=rally&&lead&&canReach(lead,s.ball)
+    const tip=!!(rally&&prefs.cues&&localChase&&lead&&s.flight&&(s.flight.duration-s.flight.time<.52||windowOpen))
+    mark(this.assist,tip)
+    if(tip){
+      this.assist.classList.toggle('go',!!windowOpen)
+      field(this.assist,(chase===second?'P2 · 回车':second!==-1?'P1 · 空格':'空格')+(windowOpen?'  击球！':'  准备接球'))
+    }
+    const active=!!(s.flight&&(rally||point))
+    mark(this.shots,active&&s.combo>1)
+    mark(this.speed,active&&(s.flight!.time<.83||s.flight?.stroke==='smash'))
+    if(active&&this.lastHits!==s.hits){
+      this.lastHits=s.hits
+      this.shots.innerHTML=`<b>${fmt(s.combo)}</b><span>回合拍数</span>`
+      this.speed.classList.toggle('smash',s.flight?.stroke==='smash')
+      this.speed.innerHTML=`<strong>${names[s.flight!.stroke]}</strong><b>${s.speed}</b><small>km/h</small>`
+    }
+    const cool=s.players[me].cool
+    field(this.cooldown,cool>0?cool.toFixed(1)+'s':'冲刺')
+    this.cooldown.parentElement!.classList.toggle('cooling',cool>0)
+    this.controls.classList.toggle('fade',rally&&s.hits>4 && !nearBaseline)
+  }
+  remove(){this.root.hidden=true;this.root.innerHTML=''}
+}
