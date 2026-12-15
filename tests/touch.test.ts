@@ -1,0 +1,169 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { STEP } from '../src/game/model'
+import { Match } from '../src/game/sim'
+import { TouchGame } from '../src/touch/game'
+import { Layout, direction, type Control, type Target } from '../src/touch/layout'
+import { preferenceKey } from '../src/touch/preferences'
+
+const phone = new Layout({
+  width: 844, height: 390, pixelRatio: 3,
+  safeArea: { left: 47, top: 0, right: 797, bottom: 369 },
+  menu: { left: 703, right: 785, top: 6, bottom: 38 }
+})
+const fixture = () => {
+  const saved = new Map<string,unknown>()
+  const host = {read:(key:string)=>saved.get(key), save:(key:string,value:unknown)=>{saved.set(key,structuredClone(value))}}
+  return {game:new TouchGame(host),host,saved}
+}
+function point(x: number, y: number, id: number) {
+  return {x:phone.left+x*phone.scale,y:phone.top+y*phone.scale,id}
+}
+function pad(action: Control, id: number, dx=0, dy=0) {
+  const c=phone.pads.find(p=>p.action===action)!
+  return point(c.x+dx,c.y+dy,id)
+}
+function advance(g:TouchGame,frames:number) {
+  for(let i=0;i<frames;i++)g.advance(STEP)
+}
+
+test('mobile preferences sanitize old data, persist individual bot skills and never mutate an active lineup',()=>{
+  const {game,host,saved}=fixture()
+  game.act('doubles');game.act('target-5');game.act('bot-2-3');game.act('bot-1-2');game.act('next')
+  game.act('assist');game.act('sound')
+  const restored=new TouchGame(host)
+  assert.deepEqual(restored.prefs,game.prefs)
+  restored.act('play')
+  assert.deepEqual(restored.match!.rules,{doubles:true,target:5,venue:1})
+  assert.deepEqual(restored.seats.map(s=>s.bot),[0,2,3,1])
+  assert.equal(restored.match!.controls[0].input.assist,false)
+  saved.set(preferenceKey,{rules:{target:6,venue:17},bots:[2,0,9,null]})
+  const migrated=new TouchGame(host)
+  assert.deepEqual(migrated.prefs.rules,{target:11,venue:0,doubles:false})
+  assert.deepEqual(migrated.prefs.bots.slice(1),[1,2,1])
+  migrated.act('play')
+  assert.equal(migrated.match!.s.players.length,2)
+  assert.equal(restored.match!.s.players[2].bot,3)
+})
+
+test('one multi-touch event applies aim before hitting, edge-triggered shots, independent release and cancellation',()=>{
+  const {game:g}=fixture()
+  g.act('play')
+  const m=g.match!
+  g.touch('start',[pad('auto',18),pad('stick',0,46,-25)],phone,[])
+  assert.equal(m.controls[0].aimX,1)
+  assert.equal(m.controls[0].aimZ,-1)
+  assert.equal(m.controls[0].input.seq,1)
+  g.touch('end',[pad('auto',18)],phone,[])
+  assert.equal(g.isDown('stick'),true)
+  g.touch('move',[pad('stick',0,-110,0)],phone,[])
+  assert.equal(g.stick.x,-1)
+  assert.equal(m.controls[0].input.x,-1)
+  advance(g,45)
+  assert.equal(m.s.phase,'rally')
+  assert.equal(m.s.hits,1)
+  g.touch('start',[pad('dash',2)],phone,[])
+  advance(g,2)
+  assert.ok(m.s.players[0].cool>0)
+  g.touch('cancel',[pad('stick',0)],phone,[])
+  assert.equal(m.controls[0].input.x,0)
+  assert.ok(g.isDown('dash'))
+  g.touch('cancel',[],phone,[])
+  assert.equal(g.pressed.size,0)
+  assert.equal(g.stick.dz,0)
+  assert.equal(direction(.02,.03).dz,0)
+})
+
+test('the three alternate shot contacts queue their own stroke and a short serve is playable',()=>{
+  for(const shot of ['clear','drop','smash'] as const) {
+    const {game:g}=fixture()
+    g.act('play')
+    g.touch('start',[pad(shot,1)],phone,[])
+    assert.equal(g.match!.controls[0].request,shot)
+    g.touch('end',[pad(shot,1)],phone,[])
+    advance(g,44)
+    assert.equal(g.match!.s.hits,1)
+    assert.equal(Math.abs(g.match!.s.flight!.to.z)<3,shot==='drop')
+    advance(g,30)
+    assert.equal(g.match!.controls[0].input.seq,1)
+  }
+})
+
+test('a menu tap must finish inside its target, and pause freezes time until explicit resume',()=>{
+  const {game:g}=fixture()
+  const buttons:Target[]=[{x:20,y:50,w:120,h:60,action:'play'}]
+  const inside=point(62,76,7)
+  g.touch('start',[inside],phone,buttons)
+  g.touch('end',[point(236,65,7)],phone,buttons)
+  assert.equal(g.page,'home')
+  g.touch('start',[inside],phone,buttons)
+  g.touch('end',[inside],phone,buttons)
+  g.touch('start',[pad('stick',6,20,32),pad('auto',7)],phone,[])
+  advance(g,66)
+  const tick=g.match!.s.tick
+  g.pause()
+  assert.equal(g.pressed.size,0)
+  g.act('help');g.act('back')
+  assert.equal(g.page,'paused')
+  advance(g,400)
+  assert.equal(g.match!.s.tick,tick)
+  g.act('resume'); advance(g,2)
+  assert.equal(g.match!.s.tick,tick+2)
+  g.act('pause');g.act('quit');g.act('back')
+  assert.equal(g.page,'paused')
+  g.act('quit');g.act('home')
+  assert.equal(g.match,undefined)
+})
+
+test('suspending an incoming rally clears touches without losing the current interception point',()=>{
+  const {game:g}=fixture()
+  g.act('play')
+  const m=new Match(g.prefs.rules,g.seats,false,134)
+  g.match=m
+  g.touch('start',[pad('auto',1)],phone,[])
+  g.touch('end',[pad('auto',1)],phone,[])
+  for(let i=0;i<900 && m.s.chase!==0;i++)g.advance(STEP)
+  assert.equal(m.s.chase,0)
+  const {tx,tz,think}=m.controls[0]
+  assert.ok(tz>0)
+  g.touch('start',[pad('stick',0,38),pad('smash',2),pad('dash',3)],phone,[])
+  g.pause();g.act('resume')
+  const c=m.controls[0]
+  assert.deepEqual([c.tx,c.tz,c.think],[tx,tz,think])
+  assert.deepEqual([c.request,c.boost,c.input.x,c.input.z],['',false,0,0])
+})
+
+test('menu button and touch pads stay inside the safe area on phone and tablet layouts',()=>{
+  for(const l of [phone,...[[568,320],[667,375],[1024,768],[932,430],[840,360]].map(([width,height])=>new Layout({width,height,pixelRatio:2}))]) {
+    for(const pad of l.pads) {
+      assert.ok(pad.x-pad.r>=0 && pad.x+pad.r<=l.w)
+      assert.ok(pad.y-pad.r>=0 && pad.y+pad.r<=l.h)
+      assert.equal(l.controlAt({id:1,x:pad.x,y:pad.y})?.action,pad.action)
+      for(const peer of l.pads) if(peer!==pad) assert.ok(Math.hypot(peer.x-pad.x,peer.y-pad.y)>peer.r+pad.r)
+    }
+    if(l.screen.menu)assert.ok((l.pauseX+24)*l.scale+l.left<l.screen.menu.left)
+  }
+  assert.equal(new Layout({width:390,height:844,pixelRatio:3}).portrait,true)
+})
+
+test('mobile matches reach the result panel and restart with a clean score in both modes',()=>{
+  for(const mode of ['singles','doubles'] as const) {
+    const {game:g}=fixture()
+    g.act(mode);g.act('target-5');g.act('play')
+    for(let i=0;i<30000 && g.page==='playing';i++) {
+      const s=g.match!.s
+      if((s.phase==='serve' && s.serve===0 || s.phase==='rally' && s.chase===0) && i%20===0) {
+        g.touch('start',[pad('auto',1)],phone,[])
+        g.touch('end',[pad('auto',1)],phone,[])
+      }
+      g.advance(STEP*4)
+    }
+    assert.equal(g.page,'result')
+    assert.ok(Math.max(...g.match!.s.score)>=5)
+    assert.ok(g.match!.s.best>=1)
+    g.act('play')
+    assert.equal(g.match!.s.phase,'serve')
+    assert.deepEqual(g.match!.s.score,[0,0])
+    assert.equal(g.match!.s.players.length,mode==='singles'?2:4)
+  }
+})

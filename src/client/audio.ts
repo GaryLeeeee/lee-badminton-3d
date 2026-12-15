@@ -6,23 +6,29 @@ export class Sound {
   private hit=0
   private points=0
   private end=false
-  constructor(public enabled:boolean){}
+  constructor(public enabled:boolean, private createContext:()=>AudioContext|undefined=()=>new AudioContext()){}
   unlock() {
     if(!this.enabled)return
     try{
       if(!this.ctx){
-        const a=this.ctx=new AudioContext()
+        const a=this.createContext()
+        if(!a)return
         this.channel=a.createGain();this.channel.gain.value=.52
-        const limiter=a.createDynamicsCompressor()
-        limiter.threshold.value=-12;limiter.ratio.value=6;limiter.attack.value=.001
-        this.channel.connect(limiter);limiter.connect(a.destination)
+        const limiter=a.createDynamicsCompressor?.()
+        if(limiter) {
+          limiter.threshold.value=-12;limiter.ratio.value=6;limiter.attack.value=.001
+          this.channel.connect(limiter);limiter.connect(a.destination)
+        } else this.channel.connect(a.destination)
         const samples=this.noise=a.createBuffer(1,a.sampleRate*1.35,a.sampleRate)
         const wave=samples.getChannelData(0)
         for(let i=0;i<wave.length;i++)wave[i]=Math.random()*2-1
+        this.ctx=a
       }
-      if(this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})
+      if(this.ctx.state==='suspended')this.ctx.resume()?.catch(()=>{})
     }catch{}
   }
+  suspend(){ try{ this.ctx?.suspend()?.catch(()=>{}) }catch{} }
+  dispose(){ try{ this.ctx?.close()?.catch(()=>{}) }catch{} }
   mute(on:boolean) {
     this.enabled=!on
     if(!on)this.unlock()

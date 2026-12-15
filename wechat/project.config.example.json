@@ -1,0 +1,15 @@
+{
+  "description": "飞羽对决 · 微信小游戏",
+  "projectname": "lee-badminton-3d",
+  "compileType": "game",
+  "miniprogramRoot": "game/",
+  "appid": "",
+  "setting": {
+    "urlCheck": true,
+    "es6": false,
+    "enhance": false,
+    "postcss": false,
+    "minified": false,
+    "compileHotReLoad": false
+  }
+}

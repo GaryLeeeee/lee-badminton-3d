@@ -29,7 +29,7 @@ const targetTexture=()=>{
   const tex=paint(256,256,c=>{
     c.beginPath();c.arc(128,128,99,0,TAU);c.fillStyle='#f7ff5c3a';c.fill()
     c.lineWidth=10;c.strokeStyle='#f7ff70';c.stroke()
-    c.setLineDash([29,17]);c.lineWidth=6;c.strokeStyle='white';c.beginPath();c.arc(128,128,117,0,TAU);c.stroke()
+    c.setLineDash?.([29,17]);c.lineWidth=6;c.strokeStyle='white';c.beginPath();c.arc(128,128,117,0,TAU);c.stroke()
     c.beginPath();c.arc(128,128,11,0,TAU);c.fillStyle='white';c.fill()
   },true,true)
   return tex

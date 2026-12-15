@@ -11,7 +11,7 @@ export const lightPalettes=[
 ]
 function branding(c:CanvasRenderingContext2D,x:number,y:number,scale:number,color:string,alt:string) {
   c.save(); c.translate(x,y);c.scale(scale,scale)
-  c.transform(1,0,-.19,1,0,0);c.fillStyle=color
+  c.transform?.(1,0,-.19,1,0,0);c.fillStyle=color
   for(let i=0;i<3;i++){c.fillRect(i*22,-12,16,42-i*7)}
   c.fillStyle=alt;c.beginPath();c.arc(33,-22,26,Math.PI,2*PI);c.fill()
   c.fillStyle=color;c.font='1000 74px Arial';c.fillText('RUSH',84,21);c.restore()
@@ -21,7 +21,7 @@ function boardMat(index:number) {
     const dark=index===0, red=index===2
     c.fillStyle=dark?'#123c93':red?'#ff6540':'#eef9ff';c.fillRect(0,0,1024,192)
     const tint=dark?'#2455bd':red?'#ff7b4c':'#c7ebfe'
-    c.save(); c.transform(1,0,-.34,1,0,0)
+    c.save(); c.transform?.(1,0,-.34,1,0,0)
     for(let x=0;x<1200;x+=78){
       c.fillStyle=tint
       if(x<270 || x>772)c.fillRect(x,0,52,192)
@@ -40,7 +40,8 @@ function flooring() {
       c.fillRect(0,n*256,1024,128)
     }
     const rand=seedRandom(322)
-    for(let n=0;n<90000;n++) {
+    const grains = c.canvas?.width >= 1024 ? 90000 : 8000
+    for(let n=0;n<grains;n++) {
       c.fillStyle=rand()>.5?'rgba(255,255,255,.038)':'rgba(0,24,68,.065)'
       c.fillRect(rand()*1024,rand()*2048,1.5,1.5)
     }

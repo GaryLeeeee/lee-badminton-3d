@@ -9,6 +9,13 @@ dist/
 build/
 *.tsbuildinfo
 
+# WeChat game bundle, local AppID and DevTools preferences
+/wechat/game/game.js
+/wechat/game/game.js.map
+/wechat/project.config.json
+project.private.config.json
+.wechatide/
+
 # Test output, local network traces and logs
 test-results/
 playwright-report/

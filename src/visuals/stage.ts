@@ -10,6 +10,7 @@ import { canReach } from '../game/sim'
 import { ground, group, paint, PI, TAU, V } from './art'
 
 export interface VideoPrefs {quality:0|1|2; cues:boolean; fx:boolean; camera:0|1}
+export interface Viewport { innerWidth:number; innerHeight:number; devicePixelRatio:number; compact?:boolean }
 const marker=(color:string, local:boolean)=>{
   const m=paint(256,256,c=>{
     c.strokeStyle=color;c.lineWidth=local?11:7;c.beginPath();c.arc(128,128,110,0,TAU);c.stroke()
@@ -52,13 +53,13 @@ export class Stage {
   private frames=0
   private lastUpdate=0
   readonly renderer:T.WebGLRenderer
-  constructor(canvas:HTMLCanvasElement,readonly prefs:VideoPrefs) {
+  constructor(canvas:HTMLCanvasElement,readonly prefs:VideoPrefs,private viewport:Viewport=window) {
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
     this.renderer.setClearColor(0x90dff7)
     this.renderer.shadowMap.enabled=true
     this.renderer.shadowMap.type=T.PCFSoftShadowMap
     this.sea=new Coast(this.scene)
-    this.crowd=new Crowd(this.scene)
+    this.crowd=new Crowd(this.scene,viewport.compact)
     this.scene.add(this.sun,this.rim,this.hemi,this.fill)
     this.sun.position.set(-8,13,5.4);this.sun.castShadow=true
     const sh=this.sun.shadow
@@ -89,18 +90,18 @@ export class Stage {
     this.fill.intensity=v===0?.50:v===1?.79:.73
   }
   resize() {
-    const width=window.innerWidth,height=window.innerHeight
+    const width=this.viewport.innerWidth,height=this.viewport.innerHeight
     this.width=width;this.height=height;this.camera.aspect=width/height
     this.quality=this.prefs.quality
-    const ratio=this.quality===1?this.adaptive:this.quality===2?2:.86
+    const ratio=this.viewport.compact?2:this.quality===1?this.adaptive:this.quality===2?2:.86
     const budget=[1120000,2320000,4550000][this.quality]
-    this.renderer.setPixelRatio(Math.max(.58,Math.min(window.devicePixelRatio,ratio,Math.sqrt(budget/(width*height)))))
+    this.renderer.setPixelRatio(Math.max(.58,Math.min(this.viewport.devicePixelRatio,ratio,Math.sqrt(budget/(width*height)))))
     this.renderer.setSize(width,height,false)
     this.renderer.shadowMap.enabled=this.quality!==0
     this.camera.updateProjectionMatrix()
   }
   private draw(t:number,dt:number) {
-    if(this.width!==window.innerWidth||this.height!==window.innerHeight||this.quality!==this.prefs.quality)this.resize()
+    if(this.width!==this.viewport.innerWidth||this.height!==this.viewport.innerHeight||this.quality!==this.prefs.quality)this.resize()
     this.sea.animate(t,this.camera)
     this.renderer.render(this.scene,this.camera)
     if(this.quality===1 && dt>0 && dt<.18) {
@@ -108,7 +109,7 @@ export class Stage {
       if(this.frames>105){
         const fps=this.frames/this.frameAvg
         if(fps<39 && this.adaptive>.76){this.adaptive-=.125;this.resize()}
-        else if(fps>57 && this.adaptive<1.375 && devicePixelRatio>this.adaptive){this.adaptive+=.125;this.resize()}
+        else if(fps>57 && this.adaptive<1.375 && this.viewport.devicePixelRatio>this.adaptive){this.adaptive+=.125;this.resize()}
         this.frames=0;this.frameAvg=0
       }
     }
@@ -120,7 +121,7 @@ export class Stage {
     this.bird.root.visible=this.bar.visible=false
     for(const circle of this.rings)circle.visible=false
     const ratio=this.width/this.height
-    const h=Math.max(3.22,5.12/Math.max(.85,ratio))
+    const h=Math.max(this.viewport.compact ? 3.5 : 3.22,5.12/Math.max(.85,ratio))
     const span=h*ratio
     this.world.rotation.y=0
     this.floor.rotation.y=-.175
@@ -147,7 +148,7 @@ export class Stage {
     const active=s.phase==='rally',done=s.phase==='point'||s.phase==='end'
     this.world.rotation.y=sign>0?0:PI;this.floor.rotation.y=0
     this.setVenue(rules.venue)
-    this.crowd.update(t,done?s.winner:-1,s.timer,this.quality===0 || this.quality===1&&this.adaptive<=.75)
+    this.crowd.update(t,done?s.winner:-1,s.timer,!this.viewport.compact && (this.quality===0 || this.quality===1&&this.adaptive<=.75))
     const still=this.prefs.camera===1||localTwo!==-1
     const focus=still?0:clamp(sign*(p.x*.165+s.ball.x*.077),-.64,.64)
     const view=framing(s,me,still,this.width/this.height,this.angle,this.follow,dt)

@@ -1,6 +1,6 @@
-# 开发接入
+# 电脑端开发接入
 
-[返回首页](../README.md) · [模块与联机协议](ARCHITECTURE.md) · [桌面打包](PACKAGING.md)
+[返回首页](../README.md) · [微信小游戏开发](WECHAT.md) · [模块与联机协议](ARCHITECTURE.md) · [桌面打包](PACKAGING.md)
 
 ## 第一次运行
 

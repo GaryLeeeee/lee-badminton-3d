@@ -14,8 +14,14 @@ type Palette = typeof kits[0]
 function face(k: Palette, girl:boolean, closed:boolean) {
   const mat = paint(1024,512,c=>{
     c.fillStyle = '#'+k.skin.toString(16); c.fillRect(0,0,1024,512)
-    const oval=(x:number,y:number,a:number,b:number,color:string)=>{
-      c.fillStyle=color; c.beginPath(); c.ellipse(x,y,a,b,0,0,TAU); c.fill()
+    const oval=(x:number,y:number,a:number,b:number,color:string|CanvasGradient)=>{
+      c.fillStyle=color; c.beginPath()
+      if (c.ellipse) c.ellipse(x,y,a,b,0,0,TAU)
+      else {
+        c.save(); c.translate(x,y); c.scale(a,b)
+        c.arc(0,0,1,0,TAU); c.restore()
+      }
+      c.fill()
     }
     c.save(); c.translate(512,0)
     for(const dir of [-1,1]){
@@ -29,7 +35,7 @@ function face(k: Palette, girl:boolean, closed:boolean) {
         oval(cx-2,cy-1,18.8,37,'#25172b')
         const grad=c.createLinearGradient(60,260,60,325)
         grad.addColorStop(0,'#110f24');grad.addColorStop(.45,'#211727');grad.addColorStop(1,k.iris)
-        c.fillStyle=grad;c.beginPath();c.ellipse(cx-2,cy,16.7,33,0,0,TAU);c.fill()
+        oval(cx-2,cy,16.7,33,grad)
         oval(cx-2,cy-4,10.5,24,'#171327')
         oval(cx-1-6*dir,cy-19,6.6,8.6,'white')
         oval(cx-2+6*dir,cy+17,3.3,4.2,'#ffedce')

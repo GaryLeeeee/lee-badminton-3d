@@ -1,6 +1,6 @@
-# 打包与分发
+# 电脑端打包与分发
 
-[返回首页](../README.md) · [开发接入](DEVELOPMENT.md) · [玩家指南](PLAY.md)
+[返回首页](../README.md) · [微信小游戏构建](WECHAT.md) · [桌面开发](DEVELOPMENT.md) · [玩家指南](PLAY.md)
 
 ## 选择产物
 

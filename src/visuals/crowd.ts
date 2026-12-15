@@ -6,7 +6,7 @@ type Fan={body:T.Group;arms:T.Group[];side:Team;offset:number;balloon:boolean}
 export class Crowd {
   private fans:Fan[]=[]
   root:T.Group
-  constructor(parent:T.Object3D){
+  constructor(parent:T.Object3D,staticPose=false){
     this.root=group(parent)
     const r=seedRandom(871)
     const light=0xfcfbef,ink=0x243964
@@ -47,7 +47,7 @@ export class Crowd {
           egg(body,accent,0,torso+.418,.011,.216,.113,.206,true)
           egg(body,light,0,torso+.342,.197,.229,.023,.139,true)
         } else if(v%3===1)egg(body,hair,-.081,torso+.471,-.075,.128,.126,.114,true)
-        bake(body,false)
+        if(!staticPose)bake(body,false)
         const arms=[-1,1].map(sign=>{
           const arm=group(body,.159*sign,torso-.079,0)
           rod(arm,jersey,[0,0,0],[sign*.041,.154,0],.071,.068,7)
@@ -57,13 +57,15 @@ export class Crowd {
             cyl(arm,accent,sign*.037,.517,.037,.055,.035,.306,7)
             cyl(arm,light,sign*.037,.604,.037,.055,.055,.03,7)
           }
-          bake(arm,false);arm.rotation.z=sign*-.22
+          if(staticPose)arm.rotation.x=v%4===0?.84:1.84
+          else bake(arm,false)
+          arm.rotation.z=sign*-.22
           return arm
         })
-        this.fans.push({side:team,body,arms,offset:r()*8,balloon:v%4===0})
+        if(!staticPose)this.fans.push({side:team,body,arms,offset:r()*8,balloon:v%4===0})
       }
     }
-    bake(lower,false)
+    bake(staticPose?this.root:lower,false)
   }
   update(t:number,winner:Team|-1,age:number,low:boolean) {
     this.root.visible=!low

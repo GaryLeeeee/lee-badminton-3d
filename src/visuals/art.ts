@@ -6,6 +6,14 @@ export const V = (x=0,y=0,z=0) => new T.Vector3(x,y,z)
 export const Y = V(0,1,0), Z = V(0,0,1)
 export type Point = [number, number, number]
 export type Tint = string | number | T.Material
+// Only the synchronous scene construction pass allocates procedural textures.
+// Keep its canvas provider scoped so desktop rendering remains independent.
+let canvasProvider: (() => HTMLCanvasElement) | undefined
+export function withTouchSurfaces<T>(create: () => HTMLCanvasElement, build: () => T): T {
+  const previous = canvasProvider
+  canvasProvider = create
+  try { return build() } finally { canvasProvider = previous }
+}
 export function group(parent: T.Object3D, x=0,y=0,z=0) {
   const g = new T.Group()
   g.position.set(x,y,z); parent.add(g)
@@ -29,6 +37,7 @@ export function mesh(parent:T.Object3D, geometry:T.BufferGeometry, tint:Tint, x=
 }
 const unitBox = new T.BoxGeometry()
 const ball = new T.SphereGeometry(1,24,16)
+const midBall = new T.SphereGeometry(1,16,10)
 const lowBall = new T.SphereGeometry(1,12,8)
 export function box(p:T.Object3D, t:Tint, x:number,y:number,z:number,w:number,h:number,d:number,r=0) {
   if (r) return mesh(p,new RoundedBoxGeometry(w,h,d,2,r),t,x,y,z)
@@ -36,7 +45,7 @@ export function box(p:T.Object3D, t:Tint, x:number,y:number,z:number,w:number,h:
   obj.scale.set(w,h,d); return obj
 }
 export function egg(p:T.Object3D, t:Tint, x:number,y:number,z:number,w:number,h:number,d:number,low=false) {
-  const obj = mesh(p,low?lowBall:ball,t,x,y,z)
+  const obj = mesh(p,low?lowBall:canvasProvider?midBall:ball,t,x,y,z)
   obj.scale.set(w,h,d); return obj
 }
 export function cyl(p:T.Object3D, t:Tint, x:number,y:number,z:number,r1:number,r2:number,h:number,segs=20) {
@@ -82,8 +91,12 @@ export function loft(p:T.Object3D,t:Tint,levels:number[][],n=32) {
   return mesh(p,g,t)
 }
 export function paint(w:number,h:number,draw:(ctx:CanvasRenderingContext2D)=>void,alpha=false,unlit=false) {
-  const canvas = document.createElement('canvas'); canvas.width=w; canvas.height=h
-  draw(canvas.getContext('2d')!)
+  const canvas = canvasProvider ? canvasProvider() : document.createElement('canvas')
+  const scale = canvasProvider ? Math.min(1,512/Math.max(w,h)) : 1
+  canvas.width=w*scale; canvas.height=h*scale
+  const ctx=canvas.getContext('2d')!
+  if(scale!==1)ctx.scale(scale,scale)
+  draw(ctx)
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace; map.anisotropy = 8
   const opts = {map, transparent:alpha,depthWrite:!alpha,side:T.DoubleSide}

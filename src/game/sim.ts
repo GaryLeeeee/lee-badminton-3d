@@ -71,7 +71,14 @@ export class Match {
     if (input.dash !== c.input.dash && s.phase === 'rally') c.boost = true
     c.input = {...input}
   }
-  release(i: number) { if (this.controls[i]) this.controls[i] = ctrl() }
+  release(i: number) {
+    const c = this.controls[i]
+    if (!c) return
+    // Drop pending actions on pause, but retain the interception point and
+    // reaction delay assigned to this player for the current flight.
+    c.input = emptyInput()
+    c.request = ''; c.buffer = 0; c.boost = false; c.aimX = c.aimZ = 0
+  }
   private point(winner: Team, why: Reason) {
     const s = this.s, serving = teamOf(s.serve)
     s.score[winner]++

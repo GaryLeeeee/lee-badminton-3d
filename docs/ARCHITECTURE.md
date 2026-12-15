@@ -1,12 +1,15 @@
 # 技术架构与联机协议
 
-[返回首页](../README.md) · [开发接入](DEVELOPMENT.md) · [打包与分发](PACKAGING.md)
+[返回首页](../README.md) · [微信接入](WECHAT.md) · [后续计划](ROADMAP.md) · [桌面开发](DEVELOPMENT.md)
 
-单机和联机共用同一个 TypeScript 比赛引擎。单机由浏览器推进比赛，联机由开房电脑上的 Node.js 服务统一判定得分。客户端发送按键，按收到的状态绘制画面。
+微信小游戏、触屏预览和电脑端共用 TypeScript 比赛引擎与 Three.js 球场。单机由当前设备推进比赛。电脑局域网联机由房主的 Node.js 服务判分，客户端按快照绘制画面。
 
 ```mermaid
 flowchart LR
-    K["键盘"] --> C["客户端"]
+    W["微信小游戏"] --> T["TouchHost → TouchGame"]
+    B["浏览器触屏预览"] --> T
+    T -->|Input| L["本地 Match"]
+    K["键盘"] --> C["电脑客户端"]
     C -->|本地输入| L["本地 Match"]
     L --> V["Three.js 场景与 HUD"]
     C -->|WebSocket 输入| H["房间 Hub"]
@@ -16,10 +19,15 @@ flowchart LR
     D["局域网发现"] -->|UDP 房间列表| H
 ```
 
+## 接入新平台
+
+触屏端由 [TouchHost](../src/touch/host.ts) 提供画布、屏幕安全区、事件、音频、存储及帧调度。[微信入口](../wechat/src/main.ts) 和 [浏览器入口](../src/touch/browser.ts) 分别实现接口，调用 [mountTouch](../src/touch/app.ts)。新增移动端可先复用浏览器入口，也可实现自己的适配器。平台 API 留在各自入口，比赛引擎只接收统一的 [Input](../src/game/model.ts)。
+
 ## 按需求找代码
 
 | 修改目标 | 入口 | 职责 |
 | --- | --- | --- |
+| 触屏操作与菜单 | [game.ts](../src/touch/game.ts) · [layout.ts](../src/touch/layout.ts) · [menus.ts](../src/touch/menus.ts) · [hud.ts](../src/touch/hud.ts) | 多指输入、安全区、阵容设置与对局按钮 |
 | 按键、菜单、比分 | [input.ts](../src/client/input.ts) · [ui.ts](../src/client/ui.ts) · [hud.ts](../src/client/hud.ts) | 玩家按键分配、房间界面、回合提示与计分板 |
 | 比赛规则、机器人 | [model.ts](../src/game/model.ts) · [sim.ts](../src/game/sim.ts) | 状态类型、双打轮转、接球分工、难度与计分 |
 | 球路与判罚 | [flight.ts](../src/game/flight.ts) | 按球种计算阻力与轨迹，判断触网、落点和发球区 |
@@ -34,7 +42,7 @@ flowchart LR
 - 座位从 0 开始，蓝队为 0、2，橙队为 1、3。双打根据预计接球点分配追球者，队友负责补位。机器人难度影响反应时间、移动速度、选球和击球误差。
 - 客户端在相邻快照间插值。跨击球、阶段变化和暂停时直接使用新状态，避免把前后两条球路连成一条。
 
-## WebSocket 接入
+## 电脑端局域网 WebSocket 接入
 
 使用与游戏页面同一主机和端口的 `ws://<主机>:<端口>/play`。消息为 JSON 文本，当前协议版本为 1。可在开发环境用下面的步骤核对实现。
 
