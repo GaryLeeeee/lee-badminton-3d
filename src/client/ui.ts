@@ -99,6 +99,7 @@ export function settings(p:Prefs){
   const toggle=(what:string,value:boolean)=>`<button role="switch" aria-checked="${value}" class="toggle ${value?'on':''}" data-act="switch:${what}"><i></i></button>`
   return panel('PREFERENCES','游戏设置',`<div class="rows">
     ${row('游戏音效',toggle('sound',p.sound))}
+    ${row('真实击球声',toggle('realHits',p.realHits),p.realHits?'真实挥拍与触球，关闭后使用经典音效':'经典音效，开启后使用真实录音')}
     ${row('辅助跑位',toggle('assist',p.assist),'松开方向键，自动追球与回位')}
     ${row('落点提示',toggle('cues',p.cues),'显示预计落点和有效发球区')}
     ${row('球员标识',toggle('labels',p.labels))}

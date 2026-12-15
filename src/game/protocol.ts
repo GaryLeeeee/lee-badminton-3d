@@ -8,7 +8,7 @@ export type Room = {
 }
 export type RoomCard = { code:string; title:string; occupied:number; cap:2|4; target:number; address:string }
 export type ServerMessage =
-  | {type:'hello'; addresses:string[]; local:boolean; v:1}
+  | {type:'hello'; addresses:string[]; local:boolean; v:1; online?:true}
   | {type:'list'; rooms:RoomCard[]}
   | {type:'welcome'; id:string; token:string; room:Room}
   | {type:'room'; room:Room}
@@ -44,6 +44,8 @@ export function privateHost(ip:string) {
     (a===169 && b===254) || (a===100 && b>=64 && b<=127)
 }
 export const codePattern=/^[A-Z2-9]{6}$/
+// Friend rooms use a numeric keypad. LAN invitations keep their original format.
+export const friendCodePattern=/^[1-9][0-9]{5}$/
 export function parseInvite(raw:string) {
   const value=raw.trim()
   if(codePattern.test(value.toUpperCase()))return {address:'',code:value.toUpperCase()}

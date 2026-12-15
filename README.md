@@ -1,12 +1,12 @@
 # lee-badminton-3d
 
-**飞羽对决 · Feather Rush** 是一款 3D 羽毛球游戏，优先开发微信小游戏。微信版支持触屏单打、双打和自选难度的机器人，电脑端还支持同屏双人和局域网对战。
+**飞羽对决 · Feather Rush** 是一款 3D 羽毛球游戏，优先开发微信小游戏。微信版支持单机、好友房、单打、双打和自选难度的机器人，电脑端还支持同屏双人和局域网对战。
 
-[微信接入与操作](docs/WECHAT.md) · [开发计划](docs/ROADMAP.md) · [技术架构](docs/ARCHITECTURE.md) · [电脑端玩法](docs/PLAY.md) · [桌面开发](docs/DEVELOPMENT.md) · [打包与分发](docs/PACKAGING.md)
+[微信接入与操作](docs/WECHAT.md) · [微信云托管](docs/CLOUDRUN.md) · [开发计划](docs/ROADMAP.md) · [技术架构](docs/ARCHITECTURE.md) · [电脑端玩法](docs/PLAY.md) · [桌面开发](docs/DEVELOPMENT.md) · [打包与分发](docs/PACKAGING.md)
 
 ![微信接口模拟环境下的触屏双打，左侧摇杆，右侧四种击球按钮](docs/images/touch-doubles.png)
 
-## 微信小游戏 · 第一阶段单机版
+## 微信小游戏 · V0.2.0 好友对战
 
 使用 Node.js 22，在仓库根目录执行以下命令。
 
@@ -15,7 +15,9 @@ npm ci
 npm run build:wechat
 ```
 
-在微信开发者工具导入 `wechat/`，选择「小游戏」，使用有权限的小游戏 AppID。进入「对战设置」选择单打或双打，设置每个机器人的难度。微信开发者工具与真机验收进度见[开发计划](docs/ROADMAP.md)。
+在微信开发者工具导入 `wechat/`，选择「小游戏」，使用有权限的小游戏 AppID。进入「对战设置」选择单打或双打，设置每个机器人的难度。可在对战设置或暂停菜单中切换真实挥拍与经典音效。
+
+**联机试玩**。运行 `npm run dev:online`，用多个窗口打开同一个本机地址，点「好友对战」建房或输入六位码。真机跨网对战需要先按[微信云托管接入](docs/CLOUDRUN.md)部署服务，再构建小游戏。
 
 **暂时没有 AppID** 也能体验。执行 `npm run build:touch`，用支持 WebGL 2 的浏览器打开 `dist/touch.html`，横屏使用触屏或鼠标操作。
 
@@ -33,6 +35,6 @@ npm run build:wechat
 ## 开发与维护
 
 - `npm run typecheck` 和 `npm test` 检查类型、比赛规则、触控与联机逻辑。
-- `npm run test:wechat` 在 Chrome 中模拟微信接口并验证触屏预览。`npm run test:browser` 验证电脑端操作与多人同步。
+- `npm run test:wechat` 在 Chrome 中模拟微信接口并验证触屏预览。`npm run test:online` 验证好友房和本地部署程序。`npm run test:browser` 验证电脑端操作与多人同步。
 - `npm run build` 生成浏览器资源、本机服务和离线单文件。桌面版支持 Apple 芯片 Mac（macOS 13+）和 Windows x64。
-- 游戏采用 TypeScript、Three.js 和 Node.js。场景、角色、动作及音效由程序生成。依赖许可见 [第三方声明](THIRD_PARTY_NOTICES.txt)。
+- 游戏采用 TypeScript、Three.js 和 Node.js。场景、角色与动作由程序生成。击球声采用真实录音和合成音效。依赖许可见 [第三方声明](THIRD_PARTY_NOTICES.txt)。

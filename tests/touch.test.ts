@@ -46,6 +46,18 @@ test('mobile preferences sanitize old data, persist individual bot skills and ne
   assert.equal(restored.match!.s.players[2].bot,3)
 })
 
+test('impact style defaults to a recording and persists separately from the sound master switch',()=>{
+  const {game,host}=fixture()
+  assert.equal(game.prefs.realHits,true)
+  game.act('realHits')
+  assert.equal(new TouchGame(host).prefs.realHits,false)
+  game.act('sound')
+  game.act('realHits')
+  const saved=new TouchGame(host).prefs
+  assert.equal(saved.realHits,true)
+  assert.equal(saved.sound,false)
+})
+
 test('one multi-touch event applies aim before hitting, edge-triggered shots, independent release and cancellation',()=>{
   const {game:g}=fixture()
   g.act('play')

@@ -2,13 +2,15 @@
 
 [返回首页](../README.md) · [微信接入](WECHAT.md) · [后续计划](ROADMAP.md) · [桌面开发](DEVELOPMENT.md)
 
-微信小游戏、触屏预览和电脑端共用 TypeScript 比赛引擎与 Three.js 球场。单机由当前设备推进比赛。电脑局域网联机由房主的 Node.js 服务判分，客户端按快照绘制画面。
+微信小游戏、触屏预览和电脑端共用 TypeScript 比赛引擎与 Three.js 球场。单机由当前设备推进比赛。电脑局域网由房主电脑判分，微信好友房由云托管服务判分。两端共用房间逻辑、比赛引擎和快照插值。
 
 ```mermaid
 flowchart LR
     W["微信小游戏"] --> T["TouchHost → TouchGame"]
     B["浏览器触屏预览"] --> T
-    T -->|Input| L["本地 Match"]
+    T -->|好友房| F["FriendClient"]
+    F -->|微信云托管或本机预览| H
+    T -->|单机输入| L["本地 Match"]
     K["键盘"] --> C["电脑客户端"]
     C -->|本地输入| L["本地 Match"]
     L --> V["Three.js 场景与 HUD"]
@@ -42,6 +44,13 @@ flowchart LR
 - 座位从 0 开始，蓝队为 0、2，橙队为 1、3。双打根据预计接球点分配追球者，队友负责补位。机器人难度影响反应时间、移动速度、选球和击球误差。
 - 客户端在相邻快照间插值。跨击球、阶段变化和暂停时直接使用新状态，避免把前后两条球路连成一条。
 
+## 微信好友房
+
+- [传输接口与重连](../src/online/client.ts) 用 `Connector` 隔离平台。[微信适配](../wechat/src/cloud.ts) 调用 `wx.cloud.connectContainer`，本机预览走回环地址。服务端 [cloud.ts](../src/server/cloud.ts) 不提供游戏网页。
+- [云端入口](../src/server/online.ts) 验证微信网关身份。每个账号只占一个座位，重连同时验证身份和凭证。六位数字码仅用于加入，禁止浏览列表和 UDP 发现。生产服务必须关闭公网访问，配置见[接入说明](CLOUDRUN.md)。
+- 使用下表相同的 `create / join / ready / start / input / sync / resume` 消息。云端 `hello.online` 为真，`addresses` 为空。客户端仅发送输入，按座位切换镜头和比分方向。[快照插值](../src/game/snapshot.ts) 与电脑端共用。
+- 目前房间保存在单个进程，实例重启不会恢复比赛。预览入口 [preview.ts](../src/server/preview.ts) 仅监听本机，允许多个窗口模拟不同玩家。
+
 ## 电脑端局域网 WebSocket 接入
 
 使用与游戏页面同一主机和端口的 `ws://<主机>:<端口>/play`。消息为 JSON 文本，当前协议版本为 1。可在开发环境用下面的步骤核对实现。
@@ -62,7 +71,7 @@ flowchart LR
 
 可运行的四客户端接入示例见 [network.test.ts](../tests/network.test.ts)。邀请链接格式为 `http://192.168.1.20:3789/#join=ABC234`，其中地址、端口和房间码以实际房间为准。
 
-## 数据与网络范围
+## 电脑局域网的数据与网络范围
 
 房间和比分保存在服务进程内，服务退出后清空。浏览器在 `localStorage` 保存个人偏好，在 `sessionStorage` 保存重连信息。房主移交只会更换操作权限，服务仍在最初开房的电脑上运行。
 

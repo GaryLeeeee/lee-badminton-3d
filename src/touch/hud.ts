@@ -1,21 +1,27 @@
-import { names, reasonText, teamOf, type State } from '../game/model'
+import { names, reasonText, teamOf, other, type State } from '../game/model'
 import { canReach } from '../game/sim'
 import { Paint, lime, ink, glass, white, ice, tau } from './paint'
 import { clock } from './menus'
 import type { Stage } from '../visuals/stage'
 
 function scoreboard(p: Paint, s: State) {
-  const rules = p.g.match!.rules
+  const {rules,team,net} = p.g
   const x = 15, y = 12
   p.rect(x,y,146,85,13,glass,'rgba(174,219,255,.50)')
   p.text((rules.doubles?'双打':'单打')+' · '+rules.target+' 分',x+11,y+15,12,ice,'left')
   p.text(clock(s.elapsed),x+135,y+15,12,ice,'right')
   for (let i=0;i<2;i++) {
     const yy=y+39+i*28
-    p.rect(x+10,yy-8,3,16,2,i?'#ff8b48':'#51cdff')
+    const side=i?other(team):team
+    p.rect(x+10,yy-8,3,16,2,side?'#ff8b48':'#51cdff')
     p.text(i?'对方':'我方',x+22,yy,15,white,'left')
-    if (teamOf(s.serve)===i) p.icon('feather',x+80,yy,17,lime)
-    p.text(s.score[i],x+132,yy,22,white,'right')
+    if (teamOf(s.serve)===side) p.icon('feather',x+80,yy,17,lime)
+    p.text(s.score[side],x+132,yy,22,white,'right')
+  }
+  if (net.room) {
+    p.rect(x+154,y,80,25,12,glass)
+    p.dot(x+166,y+12,3,net.ping>160?'#ffae77':lime)
+    p.text(net.ping<0?'联机':net.ping+' ms',x+199,y+13,12,white)
   }
   p.round('pause','pause',p.l.pauseX,33,20)
   if (s.phase==='rally' && s.flight && s.flight.time<.89) {
@@ -52,7 +58,7 @@ function sticks(p: Paint, s: State, ready: boolean) {
       continue
     }
     const auto=action==='auto', smash=action==='smash', dash=action==='dash'
-    const serving=s.phase==='serve' && s.serve===0
+    const serving=s.phase==='serve' && s.serve===p.g.me
     const title=auto?(serving?'发球':'击球'):smash?'杀球':action==='clear'?'高远':action==='drop'?(serving?'短发':'吊球'):'冲刺'
     const bg=auto?lime:smash?'#fb653b':'rgba(7,35,74,.85)'
     const fg=auto?ink:white
@@ -62,9 +68,10 @@ function sticks(p: Paint, s: State, ready: boolean) {
     }
     p.dot(x,y+3,r,'rgba(5,22,56,.40)')
     p.dot(x,y,r,down?white:bg,auto?'#efffa0':smash?'#ffd492':'rgba(203,238,255,.86)',1.7)
-    if (dash && s.players[0].cool>0) {
-      p.dot(x,y,r-2,undefined,lime,3,-Math.PI/2,(1-s.players[0].cool/1.85)*tau-Math.PI/2)
-      p.text(s.players[0].cool.toFixed(1),x,y+1,16,down?ink:white)
+    const cool=s.players[p.g.me].cool
+    if (dash && cool>0) {
+      p.dot(x,y,r-2,undefined,lime,3,-Math.PI/2,(1-cool/1.85)*tau-Math.PI/2)
+      p.text(cool.toFixed(1),x,y+1,16,down?ink:white)
       continue
     }
     p.icon(action,x,y-(auto?12:9),auto?26:19,down?ink:fg)
@@ -73,18 +80,19 @@ function sticks(p: Paint, s: State, ready: boolean) {
 }
 
 export function playing(p: Paint, stage: Stage) {
-  const s=p.g.match!.s, {w,h,scale,left,top}=p.l
-  const me=s.players[0]
-  const receiving=s.phase==='rally' && teamOf(s.last)===1 && (s.flight?.stroke!=='serve' || s.receive===0)
+  const s=p.g.state!, {w,h,scale,left,top}=p.l
+  const {me:index,team}=p.g
+  const me=s.players[index]
+  const receiving=s.phase==='rally' && teamOf(s.last)!==team && (s.flight?.stroke!=='serve' || s.receive===index)
   const ready=receiving && canReach(me,s.ball)
-  const soon=receiving && s.chase===0 && s.flight && s.flight.duration-s.flight.time<.50
+  const soon=receiving && s.chase===index && s.flight && s.flight.duration-s.flight.time<.50
   const hint=p.g.prefs.cues && !!(ready || soon)
   const serve=s.phase==='serve'
   const center=w/2
   if (s.phase!=='point') {
-    const tag=stage.project(me.x,2.16,me.z,0)
+    const tag=stage.project(me.x,2.16,me.z,index)
     const x=(tag.x-left)/scale,y=(tag.y-top)/scale
-    const ball=stage.project(s.ball.x,s.ball.y,s.ball.z,0)
+    const ball=stage.project(s.ball.x,s.ball.y,s.ball.z,index)
     if (y>17 && Math.hypot(ball.x-tag.x,ball.y-tag.y)>27*scale) {
       p.rect(x-14,y-13,28,20,8,lime)
       p.poly([x-5,y+6,x+5,y+6,x,y+12],lime)
@@ -94,16 +102,21 @@ export function playing(p: Paint, stage: Stage) {
   scoreboard(p,s)
   sticks(p,s,hint)
   if (s.phase==='point') {
-    const win=s.winner===0
+    const win=s.winner===team
     const yy=h*.41
     p.rect(center-117,yy-44,234,88,16,'rgba(4,24,53,.92)',win?lime:'#ffae77',1.4)
     p.text(win?'我方得分  +1':'对方得分  +1',center,yy-12,23,win?lime:'#ffb581')
     p.text((s.reason?reasonText[s.reason]:'得分')+'  ·  '+s.combo+' 拍',center,yy+19,14)
   } else if (serve || hint) {
-    const message=serve ? s.serve===0?'点击右侧「发球」':s.serve===2?'队友发球':s.receive===0?'准备接发球':'队友接发球'
+    const message=serve ? s.serve===index?'点击右侧「发球」':teamOf(s.serve)===team?'队友发球':s.receive===index?'准备接发球':'队友接发球'
       : ready?'现在击球！':'准备回击'
     const bw=serve?166:118
     p.rect(center-bw/2,h-45,bw,32,16,ready?lime:glass,ready?white:'rgba(184,219,255,.55)')
     p.text(message,center,h-28,14,ready?ink:white)
+    if (serve && s.limit>0) {
+      const left=Math.max(0,Math.ceil(s.limit-s.timer))
+      p.rect(center-45,h-76,90,24,12,glass)
+      p.text('发球 '+left+' s',center,h-63,13,left<=5?'#ff9967':ice)
+    }
   }
 }

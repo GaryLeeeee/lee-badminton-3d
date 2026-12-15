@@ -1,5 +1,6 @@
 /// <reference types="minigame-api-typings" />
 import { mountTouch } from '../../src/touch/app'
+import { wechatRooms } from './cloud'
 import type { Contact, GameEvents, Screen, TouchHost, TouchPhase } from '../../src/touch/host'
 
 function metrics(): Screen {
@@ -50,6 +51,7 @@ function listen(events: GameEvents) {
 }
 
 const host: TouchHost = {
+  rooms: wechatRooms(),
   screen: metrics, createCanvas: canvas,
   read: key => wx.getStorageSync(key),
   save: (key,value) => wx.setStorageSync(key,value),

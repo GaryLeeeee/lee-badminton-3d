@@ -1,5 +1,6 @@
 import { codePattern, parseInvite, type Room, type Request, type ServerMessage } from '../game/protocol'
-import { clamp, STEP, type State } from '../game/model'
+import type { State } from '../game/model'
+import { sampleSnapshot } from '../game/snapshot'
 import type { NetworkInfo } from './ui'
 import { offline } from './prefs'
 
@@ -144,20 +145,7 @@ export class Link {
       case 'pong':this.info.ping=Math.round(Math.max(0,performance.now()-msg.sent));break
     }
   }
-  // Present at most one network sample behind the authoritative server. Never
-  // blend a serve reset or a new racket contact with the previous trajectory.
   sample(now:number) {
-    const a=this.prev,b=this.current
-    if(!b||!a||a.phase!==b.phase||a.hits!==b.hits||a.tick>=b.tick||b.tick-a.tick>9||this.room?.paused||this.room?.waiting.length)return b
-    const alpha=clamp((now-this.last+7)/((b.tick-a.tick)*STEP*1000),0,1)
-    if(alpha>=1)return b
-    const lerp=(x:number,y:number)=>x+alpha*(y-x)
-    const players=b.players.map((to,i)=>{
-      const from=a.players[i]
-      return {...to,x:lerp(from.x,to.x),z:lerp(from.z,to.z),swing:to.swing>from.swing?to.swing:lerp(from.swing,to.swing)}
-    })
-    const ball={x:lerp(a.ball.x,b.ball.x),y:lerp(a.ball.y,b.ball.y),z:lerp(a.ball.z,b.ball.z)}
-    const flight=a.flight&&b.flight?{...b.flight,time:lerp(a.flight.time,b.flight.time)}:b.flight
-    return {...b,players,ball,flight,timer:lerp(a.timer,b.timer)}
+    return sampleSnapshot(this.prev,this.current,now-this.last,!!(this.room?.paused||this.room?.waiting.length))
   }
 }

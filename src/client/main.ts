@@ -12,7 +12,7 @@ import * as view from './ui'
 
 const get=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as E
 const prefs=readPrefs()
-const sound=new Sound(prefs.sound)
+const sound=new Sound(prefs.sound,prefs.realHits)
 const ui=get('ui'),popup=get('popup'),loading=get('loading'),canvas=get<HTMLCanvasElement>('court')
 type Page='home'|'lan'|'room'|'game'|'result'
 type Modal='setup'|'help'|'profile'|'pause'|'settings'|'confirm'|'copy'
@@ -311,9 +311,10 @@ function action(code:string){
       remember();dialogs=[];redraw();break
     case 'switch':
       if(val==='sound')toggleSound()
-      else if(val==='assist'||val==='labels'||val==='cues'||val==='fx'){
+      else if(val==='assist'||val==='labels'||val==='cues'||val==='fx'||val==='realHits'){
         prefs[val]=!prefs[val]
         if(val==='assist')keys.setAssist(prefs.assist)
+        if(val==='realHits')sound.setHitSound(prefs.realHits)
         remember();redrawPopup()
       }
       break
@@ -333,7 +334,7 @@ function listeners(){
     if(!(ev.target instanceof Element))return
     const btn=ev.target.closest<HTMLButtonElement>('button[data-act]')
     if(btn&&!btn.disabled) {
-      if(btn.dataset.act!=='sound'&&btn.dataset.act!=='switch:sound')sound.click()
+      if(!['sound','switch:sound','switch:realHits'].includes(btn.dataset.act!))sound.click()
       action(btn.dataset.act!)
     }else if(ev.target.classList.contains('veil')&&dialogs.length&&topDialog()!=='pause')dismiss()
   })

@@ -71,12 +71,15 @@ export class Match {
     if (input.dash !== c.input.dash && s.phase === 'rally') c.boost = true
     c.input = {...input}
   }
-  release(i: number) {
+  release(i: number, keepSequence = false) {
     const c = this.controls[i]
     if (!c) return
     // Drop pending actions on pause, but retain the interception point and
     // reaction delay assigned to this player for the current flight.
-    c.input = emptyInput()
+    // A held network input is re-sent periodically. Reusing its sequence
+    // counters prevents an old dash from triggering again after a pause.
+    const {seq,dash}=c.input
+    c.input = keepSequence ? {...emptyInput(),seq,dash} : emptyInput()
     c.request = ''; c.buffer = 0; c.boost = false; c.aimX = c.aimZ = 0
   }
   private point(winner: Team, why: Reason) {

@@ -8,6 +8,7 @@ import { TouchGame } from './game'
 import { Paint, ink, lime } from './paint'
 import { home, settings, tutorial, pauseMenu, confirmExit, results } from './menus'
 import { playing } from './hud'
+import { friends, lobby, waiting } from './rooms'
 
 // A single display canvas is shared by the 3D scene and the orthographic
 // overlay. Only upload the 2D texture when the menus or HUD change.
@@ -53,14 +54,17 @@ class Overlay {
         p.rect(b.x,b.y,b.w,b.h,0,ink)
         p.icon('feather',layout.w/2,layout.h/2-86,98,lime)
         p.text('请横屏游玩',layout.w/2,layout.h/2+24,41)
-      } else switch (g.page) {
+      } else if (g.waiting) waiting(p)
+      else switch (g.page) {
         case 'home': home(p); break
+        case 'friends': friends(p); break
+        case 'lobby': lobby(p); break
         case 'settings': settings(p); break
         case 'help': tutorial(p); break
         case 'playing': playing(p,stage); break
         case 'paused': pauseMenu(p); break
         case 'quit': confirmExit(p); break
-        case 'result': results(p,g.match!.s); break
+        case 'result': results(p,g.state!); break
       }
       c.restore()
       this.targets = p.targets
@@ -89,13 +93,13 @@ export function mountTouch(host: TouchHost) {
   const stage = withTouchSurfaces(() => host.createCanvas(false), () => new Stage(display,video,viewport))
   const overlay = new Overlay(host.createCanvas(false))
   overlay.resize(layout)
-  const sound = new Sound(prefs.sound, () => host.audio())
+  const sound = new Sound(prefs.sound, prefs.realHits, () => host.audio())
   let audioOK = true
   const audio = (fn: () => void) => {
     if (!audioOK) return
     try { fn() } catch { audioOK = false; sound.dispose() }
   }
-  let running = true, frame = 0, last = 0, previousRevision = -1
+  let running = true, frame = 0, last = 0, previousRevision = -1, round = -1
   const resize = () => {
     layout = new Layout(host.screen())
     if (layout.portrait) game.pause()
@@ -107,6 +111,7 @@ export function mountTouch(host: TouchHost) {
   const update = () => {
     if (!running) return
     const now = Date.now()
+    game.net.tick(now)
     const moving = game.page === 'home' || game.page === 'playing'
     const dirty = game.revision !== previousRevision
     if (!dirty && (!moving || (game.page === 'home' && now-last<32))) return
@@ -114,11 +119,18 @@ export function mountTouch(host: TouchHost) {
     last = now
     game.advance(dt)
     video.cues=prefs.cues; video.camera=prefs.camera
-    if (game.match) {
-      const {s,rules}=game.match
-      stage.game(s,rules,0,game.page==='playing'?dt:0)
-      audio(() => sound.observe(s,0))
-    } else stage.home(dt,prefs.rules.venue)
+    const state=game.state
+    if (state) {
+      if (game.net.room && round!==game.net.room.round) {
+        round=game.net.room.round
+        audio(() => sound.start())
+      }
+      stage.game(state,game.rules,game.me,game.page==='playing' && !game.waiting ? dt : 0)
+      audio(() => sound.observe(state,game.team))
+    } else {
+      round=-1
+      stage.home(dt,game.rules.venue)
+    }
     overlay.draw(stage,game,layout,now)
     previousRevision = game.revision
   }
@@ -143,23 +155,29 @@ export function mountTouch(host: TouchHost) {
       }
       audio(() => {
         if (sound.enabled!==prefs.sound) sound.mute(!prefs.sound)
-        if (match!==game.match && game.match) sound.start()
+        if (sound.realHits!==prefs.realHits) sound.setHitSound(prefs.realHits)
+        else if (match!==game.match && game.match) sound.start()
         else if (phase==='end' && before!=='playing') sound.click()
       })
     },
     resize,
-    visibility(visible) {
+    visibility(visible,keepSocket) {
       if (!visible) {
-        game.pause(); sound.suspend(); running=false
+        game.hide(keepSocket); sound.suspend(); running=false
         host.cancelFrame(frame)
       } else if (!running) {
-        resize(); running=true; frame=host.frame(tick)
+        game.net.show(); resize(); running=true; frame=host.frame(tick)
+        audio(() => sound.unlock())
       }
     },
-    interrupt() { game.pause(); sound.suspend(); last=0 }
+    interrupt() {
+      if (game.net.room) game.release()
+      else game.pause()
+      sound.suspend(); last=0
+    }
   })
   tick()
   return () => {
-    running=false; host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
+    running=false; game.net.leave(); host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
   }
 }

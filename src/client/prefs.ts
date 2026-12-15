@@ -2,7 +2,7 @@ import { asRules,makeBot,userName,type Rules,type Seat,type Skill } from '../gam
 import type { VideoPrefs } from '../visuals/stage'
 
 export type Prefs = VideoPrefs & {
-  name:string; sound:boolean; assist:boolean; rules:Rules; bots:Skill[]
+  name:string; sound:boolean; realHits:boolean; assist:boolean; rules:Rules; bots:Skill[]
   second:-1|1|2; labels:boolean
 }
 export const storageKey='feather.rush.v1'
@@ -10,7 +10,7 @@ export function readPrefs():Prefs{
   let raw:any = {}
   try{raw=JSON.parse(localStorage.getItem(storageKey)||'{}')??{}}catch{}
   const rules=asRules(raw.rules)
-  return {name:userName(raw.name),sound:raw.sound!==false,assist:raw.assist!==false,rules,
+  return {name:userName(raw.name),sound:raw.sound!==false,realHits:raw.realHits!==false,assist:raw.assist!==false,rules,
     bots:[0,1,2,3].map(i=>raw.bots?.[i]===1?1:raw.bots?.[i]===3?3:2),
     second:raw.second===1?1:raw.second===2&&rules.doubles?2:-1,
     labels:raw.labels!==false,quality:raw.quality===0?0:raw.quality===2?2:1,

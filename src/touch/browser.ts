@@ -10,7 +10,8 @@ function listen(events: GameEvents) {
     events.touch(kind, [{id:e.pointerId,x:e.clientX,y:e.clientY}])
   }
   const start=handler('start'), move=handler('move'), end=handler('end'), cancel=handler('cancel')
-  const visible=()=>events.visibility(!document.hidden)
+  // Two local tabs share one screen. Keep the other seat while switching tabs.
+  const visible=()=>events.visibility(!document.hidden,true)
   screen.addEventListener('pointerdown',start); screen.addEventListener('pointermove',move)
   screen.addEventListener('pointerup',end); screen.addEventListener('pointercancel',cancel)
   window.addEventListener('blur',events.interrupt); window.addEventListener('resize',events.resize)
@@ -23,6 +24,15 @@ function listen(events: GameEvents) {
   }
 }
 const host: TouchHost = {
+  // Only the loopback preview serves the touch client with a room endpoint.
+  rooms: location.protocol==='http:' && location.hostname==='127.0.0.1' ? {
+    connect(events) {
+      const socket = new WebSocket('ws://'+location.host+'/play')
+      socket.onmessage = e => events.message(e.data)
+      socket.onclose = socket.onerror = events.closed
+      return {send:data=>socket.send(data), close:()=>socket.close()}
+    }
+  } : undefined,
   screen: () => {
     const style=getComputedStyle(document.body)
     return {width:innerWidth,height:innerHeight,pixelRatio:devicePixelRatio,

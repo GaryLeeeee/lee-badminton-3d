@@ -3,8 +3,11 @@ import type { Contact, Screen } from './host'
 
 export type Control = Shot | 'dash' | 'stick'
 export type Action = Control | 'play' | 'home' | 'pause' | 'resume' | 'help' | 'settings' |
-  'back' | 'quit' | 'singles' | 'doubles' | 'sound' | 'assist' | 'cues' | 'camera' |
-  'prev' | 'next' | `target-${5|11|21}` | `bot-${number}-${number}`
+  'back' | 'quit' | 'singles' | 'doubles' | 'sound' | 'realHits' | 'assist' | 'cues' | 'camera' |
+  'prev' | 'next' | `target-${5|11|21}` | `bot-${number}-${number}` |
+  'friends' | 'create' | 'join' | 'erase' | 'clear-code' | `digit-${number}` |
+  'leave' | 'ready' | 'begin' | 'fill' | 'again' | `seat-${number}` | 'close-seat' |
+  'move-seat' | 'kick' | `level-${0|1|2|3}`
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Target = Rect & {action: Action; circle?: boolean}
 export type Pad = {action: Control; x: number; y: number; r: number}

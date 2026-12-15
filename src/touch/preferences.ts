@@ -8,6 +8,7 @@ export type Preferences = {
   assist: boolean
   cues: boolean
   sound: boolean
+  realHits: boolean
   camera: 0 | 1
 }
 
@@ -24,7 +25,7 @@ export function readPreferences(host: Pick<TouchHost, 'read'>): Preferences {
       return level === 1 || level === 2 || level === 3 ? level : i === 2 ? 2 : 1
     }),
     assist: data.assist !== false, cues: data.cues !== false, sound: data.sound !== false,
-    camera: data.camera === 1 ? 1 : 0
+    realHits: data.realHits !== false, camera: data.camera === 1 ? 1 : 0
   }
 }
 

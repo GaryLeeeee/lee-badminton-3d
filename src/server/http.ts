@@ -43,7 +43,7 @@ export function startServer(port:number,assets:string,udp=true,grace=18000,bind=
     http.listen(port,bind,()=>{
       const addr=http.address()
       if(!addr||typeof addr==='string')return reject(Error('无法监听局域网端口'))
-      const hub=new Hub(addr.port,udp,grace)
+      const hub=new Hub({mode:'lan',port:addr.port,discovery:udp,grace})
       http.on('upgrade',(req,socket,head)=>{
         const ip=cleanIP(req.socket.remoteAddress),local=ip==='127.0.0.1'||ip===cleanIP(req.socket.localAddress)
         if(req.url!=='/play'||!allowed(req.headers.host,ip)||hub.clients.size>=48){socket.destroy();return}
