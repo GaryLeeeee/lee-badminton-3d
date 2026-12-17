@@ -78,8 +78,8 @@ export class Match {
     // reaction delay assigned to this player for the current flight.
     // A held network input is re-sent periodically. Reusing its sequence
     // counters prevents an old dash from triggering again after a pause.
-    const {seq,dash}=c.input
-    c.input = keepSequence ? {...emptyInput(),seq,dash} : emptyInput()
+    const {seq,dash,assist}=c.input
+    c.input = {...emptyInput(),assist,seq:keepSequence?seq:0,dash:keepSequence?dash:0}
     c.request = ''; c.buffer = 0; c.boost = false; c.aimX = c.aimZ = 0
   }
   private point(winner: Team, why: Reason) {

@@ -1,16 +1,23 @@
 import { randomBytes,randomInt } from 'node:crypto'
 import { WebSocket } from 'ws'
 import { Match } from '../game/sim'
-import { asInput, asRules, makeBot, STEP, userName, type Seat, type Skill, type Rules } from '../game/model'
-import { canStart, friendCodePattern, type Request, type Room, type RoomCard, type ServerMessage } from '../game/protocol'
+import { pack } from '../game/frames'
+import { asInput, asRules, botNames, makeBot, STEP, userName, type Seat, type Skill, type Rules } from '../game/model'
+import { nickname, nicknameHint } from '../game/nickname'
+import { canStart, friendCodePattern, FRIEND_GRACE_MS, STAND_IN_MS, type Request, type Room, type RoomCard, type ServerMessage } from '../game/protocol'
 import { Discovery, adapters } from './discovery'
 
 type Client = {
   ws:WebSocket; local:boolean; id:string; token:string; match?:Table; browsing:boolean
-  live:boolean; budget:number; since:number; lastInput:number; principal?:string; lastActivity:number
+  live:boolean; budget:number; since:number; lastInput:number; principal?:string; lastActivity:number; compact?:boolean
+  renamedAt?:number
 }
-type Table = { room:Room; people:Map<string,Client>; game?:Match; missing:Map<string,number>; frame:number; remain:number }
-type HubOptions = { grace?:number } & (
+type StandIn = { at:number; seat:Seat; token:string; principal?:string; until:number }
+type Table = {
+  room:Room; people:Map<string,Client>; game?:Match; missing:Map<string,number>; frame:number; remain:number
+  standIns:Map<string,StandIn>; resumeAt?:number; clockAt?:number
+}
+type HubOptions = { grace?:number; standInMs?:number } & (
   | {mode:'lan';port:number;discovery:boolean}
   | {mode:'friends'}
 )
@@ -19,10 +26,26 @@ const ALPHABET='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 function send(c:Client,msg:ServerMessage) {
   if(c.ws.readyState===WebSocket.OPEN)c.ws.send(JSON.stringify(msg))
 }
-function reject(c:Client,text:string,reason?:'expired'|'notfound'){send(c,{type:'notice',text,reason})}
+function reject(c:Client,text:string,reason?:'expired'|'notfound'|'retry'){send(c,{type:'notice',text,reason})}
 function seatOf(c:Client) { return c.match?.room.seats.findIndex(p=>p?.id===c.id) ?? -1 }
 function guest(player:Client, name:string, host=false):Seat {
   return {id:player.id,name:userName(name),ready:host,bot:0,online:true}
+}
+function friendName(input:unknown,seats:Room['seats'],ownId:string) {
+  const name=nickname(input)
+  const taken=new Set(seats.filter(s=>s&&s.id!==ownId).map(s=>s!.name.toLowerCase()))
+  if(!name){
+    let n=1
+    while(taken.has('球友'+n))n++
+    return '球友'+n
+  }
+  // Reserve the automatic names, even if the corresponding bot joins later.
+  const key=name.toLowerCase()
+  if(!taken.has(key)&&!botNames.includes(name)&&!/^球友[1-4]$/.test(name)&&
+     !['我','房主','机器人','等待球友','代打'].includes(name))return name
+  let n=2
+  while(taken.has(key+'·'+n))n++
+  return name+'·'+n
 }
 const openSlot=(lobby:Room,index:number)=>Number.isInteger(index)&&index>=0&&index<lobby.seats.length
 const level=(n:unknown):n is Skill=>n===1||n===2||n===3
@@ -37,11 +60,15 @@ export class Hub {
   private lastPing=0
   private timer:ReturnType<typeof setInterval>
   private readonly grace:number
+  private readonly standInMs:number
+  private readonly lobbyGrace:number
   private readonly online:boolean
   private readonly port:number
   constructor(options:HubOptions) {
     this.online=options.mode==='friends'
-    this.grace=options.grace??18000
+    this.grace=options.grace??(this.online?FRIEND_GRACE_MS:18000)
+    this.standInMs=this.online?(options.standInMs??STAND_IN_MS):0
+    this.lobbyGrace=options.grace??(this.online?120000:this.grace)
     this.port=options.mode==='lan'?options.port:0
     if(options.mode==='lan'&&options.discovery)this.lan=new Discovery(options.port,()=>this.cards(),()=>this.lists())
     this.timer=setInterval(()=>this.pulse(),1000/120)
@@ -67,11 +94,9 @@ export class Hub {
       const m=c.match,seat=m.room.seats[seatOf(c)]
       if(!seat)return
       seat.online=false
-      m.missing.set(c.id,Date.now()+this.grace)
-      // The entire table is frozen during the grace period. Discard any
-      // queued inputs on both teams before play resumes.
-      if(m.game)for(const p of m.game.s.players)m.game.release(p.i,true)
-      this.update(m)
+      m.missing.set(c.id,Date.now()+(m.room.status==='playing'?this.grace:this.lobbyGrace))
+      this.freeze(m)
+      this.update(m);this.sync(m)
     })
     if(this.online)send(c,{type:'hello',local:false,v:1,online:true,addresses:[]})
     else send(c,{type:'hello',local,v:1,addresses:adapters().map(a=>a.ip+':'+this.port)})
@@ -87,23 +112,59 @@ export class Hub {
   }
   private lists() {for(const c of this.clients)if(c.browsing)this.list(c)}
   private roomChange() {this.lists();this.lan?.announce()}
-  private sync(m:Table,only?:Client){
+  private sync(m:Table){
     if(!m.game)return
-    const data=JSON.stringify({type:'sync',state:m.game.s,round:m.room.round} satisfies ServerMessage)
-    for(const c of (only?[only]:m.people.values())){
-      if(c.ws.readyState===WebSocket.OPEN && (c.ws.bufferedAmount<64000 || m.game.s.phase==='end'))c.ws.send(data)
+    const state=m.game.s,round=m.room.round
+    let raw:string|undefined, compact:string|undefined
+    for(const c of m.people.values()){
+      if(c.ws.readyState!==WebSocket.OPEN)continue
+      // Drop stale intermediate positions before they build up on a slow link.
+      if(c.ws.bufferedAmount>=(c.compact?8192:64000) && state.phase!=='end' && !m.missing.size && !m.resumeAt)continue
+      if(c.compact)c.ws.send(compact??=JSON.stringify({type:'frame',state:pack(state),round} satisfies ServerMessage))
+      else c.ws.send(raw??=JSON.stringify({type:'sync',state,round} satisfies ServerMessage))
     }
   }
-  private update(m:Table,listing=true) {
+  private freeze(m:Table) {
+    if(!m.game||m.room.status!=='playing')return
+    for(const p of m.game.s.players){
+      const id=m.room.seats[p.i]?.id
+      // Compact clients reset both counters on an epoch change. This also
+      // clears a dash sent just before the peer learned about the freeze.
+      m.game.release(p.i,!id||!m.people.get(id)?.compact)
+    }
+    if(this.online){
+      m.room.countdownBot=undefined
+      m.room.epoch=(m.room.epoch??0)+1
+      m.remain=0
+      // Zero means pending. Only the last returning player starts the clock.
+      m.resumeAt=0
+    }
+  }
+  private refresh(m:Table,now=Date.now()) {
     m.room.waiting=m.room.seats.filter(p=>p&&!p.online).map(p=>p!.name)
+    if(!this.online)return
+    const room=m.room
+    room.standIns=m.standIns.size?[...m.standIns.values()].map(s=>s.at):undefined
+    const until=m.missing.size?Math.min(...m.missing.values()):undefined
+    room.waitSeconds=until?Math.max(0,Math.ceil((until-now)/1000)):undefined
+    if(m.resumeAt===0&&!m.missing.size&&!room.paused)m.resumeAt=now+3000
+    if(m.resumeAt && now>=m.resumeAt)m.resumeAt=undefined
+    if(m.resumeAt===undefined)room.countdownBot=undefined
+    room.countdown=m.resumeAt?Math.ceil((m.resumeAt-now)/1000):undefined
+    const next=until||m.resumeAt
+    const seconds=room.waitSeconds??room.countdown
+    m.clockAt=next&&seconds?next-(seconds-1)*1000:undefined
+  }
+  private update(m:Table,listing=true) {
+    this.refresh(m)
     for(const peer of m.people.values()) send(peer,{type:'room',room:m.room})
     if(listing)this.roomChange()
   }
   private welcome(c:Client,m:Table){
     c.match=m;c.browsing=false;m.people.set(c.id,c)
-    m.room.waiting=m.room.seats.filter(p=>p&&!p.online).map(p=>p!.name)
+    this.refresh(m)
     send(c,{type:'welcome',id:c.id,token:c.token,room:m.room})
-    this.update(m);this.sync(m,c)
+    this.update(m);this.sync(m)
   }
   private create(c:Client,name:string,rules:Rules){
     if(!this.online&&!c.local)return reject(c,'请在运行游戏的房主电脑上创建房间')
@@ -112,11 +173,68 @@ export class Hub {
     do{
       code=this.online?String(randomInt(100000,1000000)):Array.from({length:6},()=>ALPHABET[randomInt(ALPHABET.length)]).join('')
     } while(this.tables.has(code))
-    const seats:(Seat|null)[]=Array(rules.doubles?4:2).fill(null);seats[0]=guest(c,name,true)
+    const seats:(Seat|null)[]=Array(rules.doubles?4:2).fill(null)
+    seats[0]=guest(c,this.online?friendName(name,seats,c.id):name,true)
     const room:Room={code,host:c.id,seats,rules,status:'lobby',waiting:[],paused:false,round:0}
-    const m:Table={room,people:new Map(),missing:new Map(),frame:0,remain:0}
+    if(this.online){room.invite=makeId();room.nicknames=true}
+    const m:Table={room,people:new Map(),missing:new Map(),standIns:new Map(),frame:0,remain:0}
     this.tables.set(code,m)
     this.lan?.start()
+    this.welcome(c,m)
+  }
+  private expire(m:Table,now:number) {
+    let changed=false
+    for(const [id,reserve] of m.standIns)if(reserve.until<=now){
+      m.standIns.delete(id);changed=true
+    }
+    if(changed)this.update(m,false)
+    for(const [id,until] of m.missing){
+      if(until>now)continue
+      const c=m.people.get(id)
+      if(!c)continue
+      // With nobody watching, keep the match frozen instead of having two
+      // robots finish it while both phones are in the background.
+      const reclaimUntil=until+(m.room.status==='playing'?this.standInMs:0)
+      if(m.missing.size===m.people.size && now<reclaimUntil)continue
+      const at=seatOf(c), seat=m.room.seats[at]
+      if(this.online&&m.room.status==='playing')m.room.countdownBot=true
+      if(seat&&now<reclaimUntil){
+        m.standIns.set(id,{at,seat,token:c.token,principal:c.principal,until:reclaimUntil})
+      }
+      this.leave(c)
+    }
+  }
+  private resume(c:Client,m:Table|undefined,msg:Extract<Request,{type:'resume'|'recover'}>) {
+    const expired=()=>reject(c,'房间已关闭或重连已超时','expired')
+    if(!m)return expired()
+    const now=Date.now()
+    this.expire(m,now)
+    // A cold launch only carries a public seat locator. Recovery requires
+    // the same gateway identity and a disconnected seat, never a name/code.
+    const matches=(id:string,owner:{token:string;principal?:string})=>owner.principal===c.principal &&
+      (msg.type==='resume'?msg.token===owner.token:this.online&&!!c.principal&&msg.id===id)
+    const prev=[...m.people.values()].find(p=>matches(p.id,p))
+    const reserve=[...m.standIns.values()].find(r=>matches(r.seat.id,r))
+    if(prev){
+      const at=seatOf(prev)
+      if(at<0)return expired()
+      if(msg.type==='recover'&&!m.missing.has(prev.id))return reject(c,'等待原连接释放','retry')
+      prev.match=undefined;this.clients.delete(prev);prev.ws.close(1000,'reconnected')
+      c.id=prev.id
+      if(msg.type==='resume')c.token=prev.token
+      m.missing.delete(c.id)
+      m.room.seats[at]!.online=true
+      if(msg.type==='recover'||c.compact)m.game?.release(at)
+    }else if(reserve&&m.game&&m.room.status==='playing'&&m.room.seats[reserve.at]?.bot){
+      const {at,seat}=reserve
+      m.standIns.delete(seat.id)
+      c.id=seat.id
+      if(msg.type==='resume')c.token=reserve.token
+      m.room.seats[at]={...seat,online:true,bot:0}
+      m.game.s.players[at].bot=0
+      m.game.release(at)
+    }else return expired()
+    this.freeze(m)
     this.welcome(c,m)
   }
   private leave(c:Client,message='') {
@@ -138,7 +256,7 @@ export class Hub {
       const next=room.seats.find(p=>p&&!p.bot&&p.online)??room.seats.find(p=>p&&!p.bot)
       if(next){room.host=next.id;next.ready=true;room.paused=false}
     }
-    this.update(m)
+    this.update(m);this.sync(m)
   }
   private resetReady(room:Room){
     for(const seat of room.seats)if(seat&&!seat.bot)seat.ready=room.host===seat.id
@@ -166,41 +284,34 @@ export class Hub {
         if(c.local)this.lan?.start()
         c.browsing=true;this.list(c);return
       }
-      if(this.online && (msg.type==='join'||msg.type==='create'||msg.type==='resume')){
+      if(this.online && (msg.type==='join'||msg.type==='create'||msg.type==='resume'||msg.type==='recover')){
+        c.compact=msg.compact===1
         const key=c.principal||c.id
         const quota=this.attempts.get(key)
         if(!quota||c.lastActivity-quota.since>=60000)this.attempts.set(key,{since:c.lastActivity,count:1})
         else if(++quota.count>24)return reject(c,'操作太频繁，请稍后再试')
         if(msg.type!=='create'&&(typeof msg.code!=='string'||!friendCodePattern.test(msg.code)))
           return reject(c,'请输入正确的六位房间码','notfound')
-        if(c.principal && msg.type!=='resume'){
+        if(c.principal){
           for(const table of this.tables.values())for(const peer of table.people.values()){
-            if(peer.principal===c.principal)return reject(c,'你已在房间中，请先退出或稍后重试')
+            if(peer.principal!==c.principal)continue
+            if((msg.type==='resume'||msg.type==='recover')&&msg.code===table.room.code)continue
+            return reject(c,'你已在房间中，请先退出或稍后重试')
           }
         }
       }
-      // Use room-scoped aliases, never the WeChat identity or user-supplied text.
-      if(msg.type==='create')return this.create(c,this.online?'球友1':msg.name,asRules(msg.rules))
-      if(msg.type==='join'||msg.type==='resume'){
+      if(msg.type==='create')return this.create(c,msg.name,asRules(msg.rules))
+      if(msg.type==='resume'||msg.type==='recover')return this.resume(c,this.tables.get(String(msg.code).toUpperCase()),msg)
+      if(msg.type==='join'){
         const m=this.tables.get(String(msg.code).toUpperCase())
-        if(msg.type==='resume'){
-          const prev=m && [...m.people.values()].find(p=>p.token===msg.token && p.principal===c.principal)
-          if(!m || !prev || (m.missing.get(prev.id)??Infinity)<=Date.now())return reject(c,'房间已关闭或重连已超时','expired')
-          const at=seatOf(prev)
-          if(at<0)return reject(c,'座位已失效','expired')
-          prev.match=undefined;this.clients.delete(prev);prev.ws.close(1000,'reconnected')
-          c.id=prev.id;c.token=prev.token;m.missing.delete(prev.id)
-          m.room.seats[at]!.online=true
-          this.welcome(c,m);return
-        }
+        if(this.online&&msg.invite!==undefined&&(!m||msg.invite!==m.room.invite))return reject(c,'邀请已过期，请好友重新分享','notfound')
         if(!m)return reject(c,this.online?'未找到房间，请核对房间码':'未找到房间，请核对房间码或邀请链接','notfound')
         if(m.room.status!=='lobby')return reject(c,'这间房正在对战，等本局结束再加入')
         const seat=m.room.seats.findIndex(p=>p===null)
         if(seat<0)return reject(c,'座位已满，可以请房主移除一名机器人')
-        const player=guest(c,this.online?'球友':msg.name)
+        const player=guest(c,this.online?friendName(msg.name,m.room.seats,c.id):msg.name)
         const taken=new Set(m.room.seats.map(seat=>seat?.name))
-        if(this.online)for(let j=1;j<=4;j++)if(!taken.has('球友'+j)){player.name='球友'+j;break}
-        if(taken.has(player.name)) {
+        if(!this.online&&taken.has(player.name)) {
           const base=[...player.name].slice(0,10).join('')
           for(let j=2;j<=8;j++)if(!taken.has(base+j)){player.name=base+j;break}
         }
@@ -213,21 +324,35 @@ export class Hub {
     if(msg.type==='leave')return this.leave(c)
     if(me<0)return
     if(msg.type==='input'){
-      if(room.status==='playing' && !room.paused && !m.missing.size && room.round===msg.round){
+      if(room.status==='playing' && !room.paused && !m.missing.size && m.resumeAt===undefined &&
+          room.round===msg.round && (!c.compact||room.epoch===msg.epoch)){
         m.game?.setInput(me,asInput(msg.input));c.lastInput=Date.now()
       }
       return
     }
     if(msg.type==='pause' && room.status==='playing' && host){
       room.paused=!!msg.paused
+      if(room.paused&&m.resumeAt)m.resumeAt=0
       for(const p of m.game!.s.players)m.game!.release(p.i,true)
       this.update(m,false);return
     }
     if(msg.type==='reset' && host && room.status!=='lobby'){
       m.game=undefined;room.status='lobby';room.paused=false
+      m.resumeAt=room.epoch=undefined;m.standIns.clear()
       this.resetReady(room);this.update(m);return
     }
     if(room.status!=='lobby')return
+    if(this.online&&msg.type==='rename'){
+      if(nickname(msg.name)===undefined)return reject(c,nicknameHint)
+      const seat=room.seats[me]!
+      const name=friendName(msg.name,room.seats,c.id)
+      if(name===seat.name)return
+      if(c.renamedAt&&c.lastActivity-c.renamedAt<800)return reject(c,'改名太快了，请稍后再试')
+      c.renamedAt=c.lastActivity
+      seat.name=name
+      this.update(m,false)
+      return
+    }
     if(msg.type==='move' && openSlot(room,msg.at) && msg.at!==me) {
       const seat=room.seats[msg.at]
       if(seat&&!seat.bot)return reject(c,'座位已经有人了')
@@ -261,25 +386,30 @@ export class Hub {
   private pulse(){
     const now=performance.now(),elapsed=Math.min(.12,(now-this.last)/1000)
     this.last=now
+    const stamp=Date.now()
     for (const m of this.tables.values()) {
+      if(m.missing.size||m.resumeAt!==undefined){
+        if(m.clockAt!==undefined&&stamp>=m.clockAt)this.update(m,false)
+        continue
+      }
       const g=m.game
-      if(!g||m.room.status!=='playing'||m.room.paused||m.missing.size)continue
+      if(!g||m.room.status!=='playing'||m.room.paused)continue
       m.remain+=elapsed
       let publish=false
       while(m.remain>=STEP){
         m.remain-=STEP
         const oldPhase=g.s.phase,oldHit=g.s.hits
         g.step()
-        if(++m.frame%3===0||oldPhase!==g.s.phase||oldHit!==g.s.hits)publish=true
+        const interval=this.online&&g.s.phase!=='rally'?9:3
+        if(++m.frame%interval===0||oldPhase!==g.s.phase||oldHit!==g.s.hits)publish=true
         if(g.s.phase==='end')break
       }
       if(publish)this.sync(m)
-      if(g.s.phase==='end'){m.room.status='ended';this.update(m)}
+      if(g.s.phase==='end'){m.room.status='ended';m.standIns.clear();this.update(m)}
     }
     if(now-this.lastClean>360){
       this.lastClean=now
       this.lan?.tick()
-      const stamp=Date.now()
       if(this.online){
         for(const [key,q] of this.attempts)if(stamp-q.since>=60000)this.attempts.delete(key)
         for(const c of this.clients){
@@ -291,16 +421,13 @@ export class Hub {
         }
       }
       for(const m of this.tables.values()){
-        for(const [id,until] of m.missing)if(until<=stamp){
-          const c=m.people.get(id)
-          if(c)this.leave(c)
-        }
+        this.expire(m,stamp)
         if(m.game)for(const c of m.people.values())if(c.lastInput&&stamp-c.lastInput>1300){
           m.game.release(seatOf(c),true);c.lastInput=0
         }
       }
     }
-    if(now-this.lastPing>4800) {
+    if(now-this.lastPing>(this.online?2200:4800)) {
       this.lastPing=now
       for(const c of this.clients) {
         if(!c.live) c.ws.terminate()

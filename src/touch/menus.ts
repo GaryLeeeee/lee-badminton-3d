@@ -97,6 +97,7 @@ function hitSoundSwitch(p:Paint,x:number,y:number,w:number) {
 export function settings(p: Paint) {
   const {rules, bots} = p.g.prefs
   const {x,y} = p.panel(494,376,'对战设置','MATCH SETUP','back')
+  controlsButton(p,x+494,y)
   choices(p,x,y+52,'对战模式',[['singles','单打'],['doubles','双打']],+rules.doubles)
   choices(p,x,y+94,'单局目标',[['target-5','5 分'],['target-11','11 分'],['target-21','21 分']],[5,11,21].indexOf(rules.target))
   const players=rules.doubles?[2,1,3]:[1]
@@ -114,10 +115,48 @@ export function settings(p: Paint) {
   p.button('play','开始比赛',x+188,y+316,282,44,true,'play')
 }
 
+function controlsButton(p:Paint,right:number,y:number){
+  p.button('controls','操作设置',Math.min(right-176,p.l.pauseX-144),y+10,114,36,false,'settings',14)
+}
+
+export function controls(p:Paint) {
+  const {prefs,canVibrate}=p.g
+  const {x,y}=p.panel(494,374,'操作设置','CONTROLS','back')
+  // This miniature uses the same hit circles as the live court.
+  p.rect(x+24,y+55,446,71,12,'#081f40','#295079')
+  p.rect(x+175,y+64,144,52,6,'#104771','#5186a9')
+  p.rect(x+246,y+64,1,52,0,'#5186a9')
+  p.rect(x+181,y+71,132,38,0,'rgba(0,0,0,0)','#5186a9')
+  p.icon('feather',x+247,y+90,29,lime)
+  for(const pad of p.l.pads){
+    const right=pad.x>p.l.w/2
+    const cx=right?x+462-(p.l.w-pad.x)*.31:x+32+pad.x*.31,cy=y+119-(p.l.h-pad.y)*.26
+    const r=pad.r*.26
+    p.dot(cx,cy,r,pad.action==='auto'?lime:pad.action==='smash'?'#ff7845':'#296091','#b2deff')
+    if(pad.action==='stick')p.dot(cx,cy,r*.48,white)
+  }
+  p.text(prefs.leftHanded?'击球':'移动',x+136,y+91,15,ice)
+  p.text(prefs.leftHanded?'移动':'击球',x+358,y+91,15,ice)
+  choices(p,x,y+136,'击球手',[['right-hand','右手'],['left-hand','左手']],+prefs.leftHanded)
+  choices(p,x,y+180,'按键大小',[['size-0','小'],['size-1','标准'],['size-2','大']],prefs.controlSize)
+  choices(p,x,y+224,'画面质量',[['graphics-auto','自动'],['graphics-low','流畅'],['graphics-high','清晰']],
+    ['auto','low','high'].indexOf(prefs.graphics))
+  p.text('击球振动',x+24,y+288,16,white,'left')
+  if(canVibrate){
+    p.target('haptics',x+141,y+266,329,42)
+    p.rect(x+143,y+268,327,38,10,'#0c294c','#31577c')
+    p.text(prefs.haptics?'已开启':'已关闭',x+165,y+288,15,prefs.haptics?lime:ice,'left')
+    p.rect(x+408,y+276,46,23,12,prefs.haptics?lime:'#476584')
+    p.dot(x+(prefs.haptics?442:420),y+287.5,8.5,prefs.haptics?ink:white)
+  }else p.text('当前设备不支持',x+164,y+288,15,ice,'left')
+  p.button(prefs.guided?'guide-again':'guide-done',prefs.guided?'开启新手提示':'关闭新手提示',x+24,y+317,194,40,false,'help',15)
+  p.button('back','完成',x+229,y+317,241,40,true,'check',16)
+}
+
 export function tutorial(p: Paint) {
   const {x,y}=p.panel(548,346,'操作指南','HOW TO PLAY','back')
   const rows: [Icon,string,string][] = [
-    ['dash','跑位','左手拖动摇杆移动，松开可辅助追球。'],
+    ['dash','跑位',(p.g.prefs.leftHanded?'右手':'左手')+'拖动摇杆移动，松开可辅助追球。'],
     ['auto','击球','轮到你时点发球。脚下圆环变白，点一下回击。'],
     ['clear','高远','把球送到底线。击球时推摇杆，控制落点。'],
     ['drop','吊球','轻放到对手网前，发球时点它可以发短球。'],
@@ -137,6 +176,7 @@ export function tutorial(p: Paint) {
 export function pauseMenu(p: Paint) {
   const online=!!p.g.net.room, guest=online && !p.g.net.host
   const {x,y}=p.panel(444,374,guest?'比赛菜单':'比赛暂停',guest?'LIVE':'TIME OUT','resume')
+  controlsButton(p,x+444,y)
   const {assist,sound,cues,camera}=p.g.prefs
   const toggles:[Action,string,string,boolean][]=[
     ['assist','辅助跑位',assist?'开':'关',assist],['cues','落点提示',cues?'开':'关',cues],
@@ -173,8 +213,18 @@ export function results(p: Paint, s: State) {
   const mid=x+w/2, color=won?lime:'#ffbf85'
   p.icon('trophy',mid-64,y+82,33,color)
   p.text(won?'比赛胜利':'再接再厉',mid+17,y+83,27,color)
-  p.text('我方',mid-118,y+135,17,team?'#ffb773':'#86deff')
-  p.text('对方',mid+118,y+135,17,team?'#86deff':'#ffb773')
+  for(const side of [team,away]){
+    const cx=mid+(side===team?-145:145), color=side?'#ffb773':'#86deff'
+    if(!net.room)p.text(side===team?'我方':'对方',mid+(side===team?-118:118),y+135,17,color)
+    else {
+      const players=net.room.rules.doubles?[side,side+2]:[side]
+      players.forEach((i,j)=>{
+        const seat=net.room!.seats[i]!
+        const name=(seat.bot?'AI · ':i===p.g.me?'我 · ':'')+seat.name
+        p.text(name,cx,y+135+(j-(players.length-1)/2)*22,15,color,'center',true,136)
+      })
+    }
+  }
   p.text(s.score[team],mid-46,y+135,43)
   p.text('∶',mid,y+135,25,ice)
   p.text(s.score[away],mid+46,y+135,43)

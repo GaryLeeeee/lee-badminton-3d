@@ -1,10 +1,15 @@
 import type { Input, Rules, Seat, Skill, State } from './model'
+import type { PackedState } from './frames'
 
 export const PORT=3789, DISCOVERY_PORT=43789
+export const FRIEND_VERSION='0.3.0'
+export const FRIEND_GRACE_MS=45_000, STAND_IN_MS=75_000
+export const FRIEND_WINDOW_MS=FRIEND_GRACE_MS+STAND_IN_MS
 export type RoomStage='lobby'|'playing'|'ended'
 export type Room = {
   code:string; host:string; rules:Rules; seats:(Seat|null)[]; status:RoomStage
   paused:boolean; waiting:string[]; round:number
+  invite?:string; nicknames?:true; waitSeconds?:number; countdown?:number; countdownBot?:true; standIns?:number[]; epoch?:number
 }
 export type RoomCard = { code:string; title:string; occupied:number; cap:2|4; target:number; address:string }
 export type ServerMessage =
@@ -13,16 +18,19 @@ export type ServerMessage =
   | {type:'welcome'; id:string; token:string; room:Room}
   | {type:'room'; room:Room}
   | {type:'sync'; state:State; round:number}
-  | {type:'notice'; text:string; reason?:'expired'|'notfound'}
+  | {type:'frame'; state:PackedState; round:number}
+  | {type:'notice'; text:string; reason?:'expired'|'notfound'|'retry'}
   | {type:'left'; text:string}
   | {type:'pong'; sent:number}
 export type Request =
   | {type:'browse'}
   | {type:'ping'; sent:number}
-  | {type:'create'; name:string; rules:Rules}
-  | {type:'join'; name:string; code:string}
-  | {type:'resume'; token:string; code:string}
+  | {type:'create'; name:string; rules:Rules; compact?:1}
+  | {type:'join'; name:string; code:string; invite?:string; compact?:1}
+  | {type:'resume'; token:string; code:string; compact?:1}
+  | {type:'recover'; id:string; code:string; compact?:1}
   | {type:'leave'}
+  | {type:'rename'; name:string}
   | {type:'move'; at:number}
   | {type:'ready'; ready:boolean}
   | {type:'bot'; at:number; level:Skill|0}
@@ -30,7 +38,7 @@ export type Request =
   | {type:'kick'; at:number}
   | {type:'rules'; rules:Rules}
   | {type:'start'}
-  | {type:'input'; input:Input; round:number}
+  | {type:'input'; input:Input; round:number; epoch?:number}
   | {type:'pause'; paused:boolean}
   | {type:'reset'}
 export function canStart(room:Room) {
@@ -46,6 +54,7 @@ export function privateHost(ip:string) {
 export const codePattern=/^[A-Z2-9]{6}$/
 // Friend rooms use a numeric keypad. LAN invitations keep their original format.
 export const friendCodePattern=/^[1-9][0-9]{5}$/
+export const invitePattern=/^[a-f0-9]{16}$/
 export function parseInvite(raw:string) {
   const value=raw.trim()
   if(codePattern.test(value.toUpperCase()))return {address:'',code:value.toUpperCase()}

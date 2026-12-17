@@ -25,7 +25,7 @@ async function run(entry,pattern) {
   return Number(String(chunk).match(pattern)[1])
 }
 
-async function device(port,user) {
+async function device(port,user,boot={}) {
   const p=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1.5})
   p.on('pageerror',e=>errors.push(e.message))
   const sockets=new Map()
@@ -44,10 +44,20 @@ async function device(port,user) {
   })
   await p.exposeFunction('roomSend',(key,data)=>sockets.get(key)?.send(data))
   await p.exposeFunction('roomClose',key=>sockets.get(key)?.close())
-  await bootWx(p,bundle,async page=>page.evaluate(()=>{
+  await bootWx(p,bundle,async page=>page.evaluate(({query,marker})=>{
     let next=0
     const listeners=new Map()
     const wx=globalThis.hostArgs[0]
+    const report=wx.showModal
+    wx.showModal=options=>{
+      if(!options.editable)return report(options)
+      globalThis.nameDialog=options
+    }
+    if(query)wx.getLaunchOptionsSync=()=>({query})
+    if(marker){
+      globalThis.probe.advanceTo(marker.at+700)
+      wx.setStorageSync('feather-room-v1',marker)
+    }
     globalThis.soundClips=0
     wx.createWebAudioContext=()=>{
       const ctx=new AudioContext()
@@ -78,7 +88,7 @@ async function device(port,user) {
         }}
       }
     }
-  }))
+  },boot))
   const choose=(...words)=>p.evaluate(words=>{for(const name of words)globalThis.probe.choose(name)},words)
   const wait=async word=>{
     try {
@@ -88,11 +98,23 @@ async function device(port,user) {
         return g.status().labels.includes(word)
       },word,{timeout:8500,polling:65})
     } catch(e){
-      throw Error('Expected '+word+' on '+user+'; got '+JSON.stringify(await p.evaluate(()=>globalThis.probe.status()))+' '+e.message)
+      throw Error('Expected '+word+' on '+user+'; got '+JSON.stringify(await p.evaluate(()=>globalThis.probe.status().labels))+' '+e.message)
     }
   }
   const capture=name=>p.screenshot({path:output+'/'+name+'.png'})
-  return {p,choose,wait,capture,calls}
+  const edit=async (label,name,expected='')=>{
+    await choose(label)
+    const initial=await p.evaluate(value=>{
+      const dialog=globalThis.nameDialog
+      if(!dialog)throw Error('Missing editable nickname dialog')
+      globalThis.nameDialog=undefined
+      dialog.success(value===null?{confirm:false,cancel:true,content:''}:{confirm:true,content:value})
+      return dialog.content
+    },name)
+    assert.equal(initial,expected)
+    await p.evaluate(()=>globalThis.probe.step())
+  }
+  return {p,choose,wait,capture,calls,edit}
 }
 
 async function cloudSession() {
@@ -102,30 +124,70 @@ async function cloudSession() {
   const a=await device(port,'home'), b=await device(port,'away')
   await a.choose('好友对战','双打  2V2','5 分')
   await a.capture('create')
+  await a.edit('设置昵称','<script>')
+  await a.wait('1–8 个汉字、字母或数字，留空自动取名')
+  await a.edit('设置昵称','蓝羽')
+  await a.edit('蓝羽',null,'蓝羽')
+  await a.wait('蓝羽')
+  await a.capture('nickname')
   assert.equal(a.calls.length,0)
   await a.choose('创建房间')
   await a.wait('房间码')
   const code=await a.p.evaluate(()=>globalThis.probe.status().labels.find(s=>/^\d{6}$/.test(s)))
   assert.match(code,/^[1-9]\d{5}$/)
+  await a.capture('invite')
+  await a.choose('邀请好友')
+  const card=await a.p.evaluate(()=>globalThis.probe.status().shares[0])
+  assert.ok(!JSON.stringify(card).includes('蓝羽'))
+  assert.deepEqual(card,await a.p.evaluate(()=>globalThis.probe.fire('ShareAppMessage')))
+  assert.equal(card.imageUrl,'share.png')
+  assert.match(card.query,/^room=\d{6}&invite=[a-f0-9]{16}$/)
+  const query=Object.fromEntries(new URLSearchParams(card.query))
+  assert.equal(query.room,code)
+  const c=await device(port,'cold',{query})
+  await c.wait('准备')
+  await c.wait('蓝羽')
+  await c.edit('修改昵称','蓝羽')
+  await a.wait('蓝羽·2')
+  await c.p.evaluate(query=>globalThis.probe.fire('Show',{query}),query)
+  assert.equal(c.calls.length,1)
+  await c.choose('离开房间')
+  await c.p.close()
+  await a.wait('等待球友')
   await b.choose('好友对战','2','0','删除','清空',...code)
   await b.capture('join')
   await b.choose('加入房间')
   await b.wait('准备')
-  await a.wait('球友2')
+  await a.wait('球友1') // The host has a custom name, so 1 is the first free alias.
+  await b.edit('修改昵称','小林')
+  await a.wait('小林')
+  assert.equal(await b.p.evaluate(()=>globalThis.probe.status().data['badminton.touch.v1'].nickname),'小林')
+  await b.choose('离开房间')
+  await b.p.evaluate(query=>globalThis.probe.fire('Show',{query}),query)
+  await b.wait('准备')
+  await a.wait('小林')
   await a.choose('机器人补齐')
   await b.wait('小满')
   await b.choose('准备')
   await a.wait('开始比赛')
   await a.capture('room')
   for(const phone of [a,b]){
-    assert.deepEqual(phone.calls,[{config:{env:config.env},service:config.service,path:'/play'}])
+    assert.equal(phone.calls.length,phone===a?1:2)
+    for(const call of phone.calls)assert.deepEqual(call,{config:{env:config.env},service:config.service,path:'/play'})
     assert.deepEqual(await phone.p.evaluate(()=>globalThis.cloudInit),{env:config.env,traceUser:false})
   }
   await a.choose('开始比赛')
   await Promise.all([a.wait('点击右侧「发球」'),b.wait('准备接发球')])
+  await Promise.all([a.wait('小林'),b.wait('蓝羽'),b.wait('我 · 小林')])
   await b.capture('orange')
   await a.choose('发球')
-  await Promise.all([a.wait('击球'),b.wait('击球')])
+  // The receiver already has an action labelled 击球 before service. Its
+  // stroke readout only says 发球 once the server has registered contact.
+  await Promise.all([a.wait('击球'),b.wait('发球')])
+  for (const [i,phone] of [a,b].entries()) {
+    const played=await phone.p.evaluate(()=>({count:globalThis.soundClips,labels:globalThis.probe.status().labels}))
+    assert.equal(played.count,1,'Audio after serve on phone '+i+' with '+played.labels.join(' / '))
+  }
   await a.p.evaluate(()=>globalThis.probe.tap(668,32))
   await b.wait('房主已暂停比赛')
   for (const phone of [a,b]) assert.equal(await phone.p.evaluate(()=>globalThis.soundClips),1)
@@ -138,15 +200,68 @@ async function cloudSession() {
   await b.wait('冲刺')
   await b.p.evaluate(()=>globalThis.probe.fire('Hide'))
   await a.wait('等待球友重连')
+  await a.capture('waiting')
   await b.p.evaluate(()=>globalThis.probe.fire('Show'))
-  await a.wait('冲刺')
-  await b.wait('冲刺')
-  assert.equal(b.calls.length,2)
-  for (const phone of [a,b]) {
+  for(const n of ['3','2','1']){
+    await Promise.all([a.wait(n),b.wait(n)])
+    if(n==='3')await Promise.all([a.wait('球友已重连 · 即将继续'),b.wait('已回原位 · 由你操作')])
+    if(n==='2')await Promise.all([a.capture('countdown'),b.capture('reclaimed')])
+  }
+  await Promise.all([a.wait('冲刺'),b.wait('冲刺')])
+  assert.equal(b.calls.length,3)
+  const marker=await b.p.evaluate(()=>{globalThis.probe.fire('Hide');return globalThis.probe.status().data['feather-room-v1']})
+  assert.deepEqual(Object.keys(marker).sort(),['at','code','id'])
+  await a.wait('等待球友重连')
+  const reboot=await device(port,'away',{marker})
+  await Promise.all([a.wait('3'),reboot.wait('3')])
+  assert.equal(await reboot.p.evaluate(()=>globalThis.soundClips),0,'a recovered frame must not play the previous contact')
+  await Promise.all([a.wait('冲刺'),reboot.wait('冲刺')])
+  await reboot.wait('我 · 小林')
+  await reboot.p.evaluate(()=>globalThis.probe.fire('NetworkStatusChange',{isConnected:false,networkType:'none'}))
+  await a.wait('等待球友重连')
+  await reboot.p.evaluate(()=>globalThis.probe.fire('NetworkStatusChange',{isConnected:true,networkType:'4g'}))
+  await Promise.all([a.wait('3'),reboot.wait('3')])
+  await Promise.all([a.wait('冲刺'),reboot.wait('冲刺')])
+  for (const phone of [a,b,reboot]) {
     assert.deepEqual(await phone.p.evaluate(()=>globalThis.probe.status().problems),[])
     await phone.p.close()
   }
-  console.log('Cloud bundle: two wx clients, room code, ready, opposite HUDs, sound, pause and resume OK')
+  console.log('Cloud bundle: cold/warm invitations, room code, ready, HUDs, sound, foreground, 3-2-1, cold rejoin and network change OK')
+  await nicknameSession(port)
+}
+
+async function nicknameSession(port) {
+  const names=['快乐打球的小飞侠','快乐打球的小飞侠','橙子要打羽毛球呀','一拍定胜负的小熊']
+  const devices=[]
+  for(const [i,name] of names.entries()){
+    const player=await device(port,'nick'+i)
+    devices.push(player)
+    await player.choose('好友对战')
+    await player.edit('设置昵称',name)
+  }
+  const [a,b,c,d]=devices
+  await a.choose('双打  2V2','创建房间')
+  await a.wait('房间码')
+  const code=await a.p.evaluate(()=>globalThis.probe.status().labels.find(s=>/^\d{6}$/.test(s)))
+  for(const player of [b,c,d]){
+    await player.choose(...code,'加入房间')
+    await player.wait('准备')
+    await player.choose('准备')
+  }
+  await a.wait('开始比赛')
+  await b.wait(names[1]+'·2')
+  await b.capture('long-lobby')
+  await a.choose('开始比赛')
+  await Promise.all(devices.map(p=>p.wait('冲刺')))
+  await a.capture('long-blue')
+  await b.capture('long-orange')
+  for(const [i,player] of devices.entries()){
+    const {labels,problems}=await player.p.evaluate(()=>globalThis.probe.status())
+    assert.deepEqual(problems,[])
+    names.forEach((n,j)=>assert.ok(labels.includes((i===j?'我 · ':'')+n+(j===1?'·2':'')),labels.join(' / ')))
+  }
+  await Promise.all(devices.map(player=>player.p.close()))
+  console.log('Four devices: long nicknames and duplicate suffixes visible from both sides')
 }
 
 async function previewWindow(port) {

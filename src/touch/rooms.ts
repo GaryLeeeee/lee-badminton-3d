@@ -1,5 +1,5 @@
 import { skills, teamOf, venues } from '../game/model'
-import { canStart, type Room } from '../game/protocol'
+import { canStart, FRIEND_VERSION, STAND_IN_MS, type Room } from '../game/protocol'
 import type { Action } from './layout'
 import { ice, ink, lime, white, type Paint } from './paint'
 
@@ -24,8 +24,18 @@ function selector(p:Paint, x:number, y:number, options:[Action,string][], select
 
 export function friends(p:Paint) {
   const {g}=p, {rules}=g.prefs, net=g.net
-  const {x,y}=p.panel(608,364,'好友对战','FRIEND MATCH','back')
+  const {x,y}=p.panel(608,364,'好友对战','V'+FRIEND_VERSION,'back')
   const left=x+23, right=x+325
+  if(g.canRename){
+    const name=g.prefs.nickname
+    const width=name?202:136, xx=Math.min(x+544,p.l.pauseX-34)-width
+    p.target('nickname',xx,y+7,width,44)
+    p.rect(xx,y+11,width,37,11,g.isDown('nickname')?'#246090':'#143e66','#548cba')
+    p.icon('single',xx+19,y+29,18,ice)
+    if(name)p.text('昵称',xx+35,y+30,12,ice,'left')
+    p.text(name||'设置昵称',xx+(name?66:35),y+30,15,white,'left',true,width-(name?102:70))
+    p.icon('edit',xx+width-19,y+29,18,lime)
+  }
   p.rect(x+303,y+60,1,278,0,'#315276')
   p.icon('double',left+10,y+70,21,blue)
   p.text('我来开房',left+29,y+70,17,white,'left')
@@ -39,7 +49,8 @@ export function friends(p:Paint) {
   }
   p.icon((['sun','sunset','moon'] as const)[rules.venue],left+85,y+226,20,lime)
   p.text(venues[rules.venue],left+144,y+226,16)
-  p.text('把六位房间码告诉球友即可加入',left+130,y+272,14,ice,'center',false)
+  const info=net.notice || (!g.available?'云端未配置，当前可玩单机':'')
+  p.text(info||'把六位房间码告诉球友即可加入',left+130,y+272,14,info?'#ffd29e':ice,'center',false,266)
   p.button('create','创建房间',left,y+296,260,46,true,'play',18)
 
   p.text('输入房间码',right,y+70,17,white,'left')
@@ -64,11 +75,8 @@ export function friends(p:Paint) {
   if (net.busy) {
     p.targets=[]
     const b=p.panel(340,158,'连接球场','CONNECTING')
-    p.text('正在连接对战服务…',b.x+170,b.y+74,16,ice)
+    p.text(net.status==='reconnecting'?'正在恢复原来的座位…':'正在连接对战服务…',b.x+170,b.y+74,16,ice)
     p.button('leave','取消',b.x+90,b.y+98,160,42)
-  } else {
-    const info=net.notice || (!g.available?'云端未配置，当前可玩单机':'')
-    if (info) p.text(info,x+241,y+31,13,'#ffd29e','left')
   }
 }
 
@@ -116,16 +124,22 @@ export function lobby(p:Paint) {
       const top=y+108+(i>1?62:0), h=rules.doubles?54:116
       const mine=seat?.id===net.id, owner=seat?.id===room.host
       const action:Action=`seat-${i}`
+      const rename=mine && g.canRename
       const editable=!mine && (host || !seat || !!seat.bot)
-      if (editable) p.target(action,xx+12,top,246,h)
-      p.rect(xx+12,top,246,h,11,g.isDown(action)?'#235884':'rgba(3,18,41,.50)',mine?lime:'rgba(209,231,255,.24)')
+      if (editable || rename) p.target(rename?'nickname':action,xx+12,top,246,h)
+      p.rect(xx+12,top,246,h,11,g.isDown(rename?'nickname':action)?'#235884':'rgba(3,18,41,.50)',mine?lime:'rgba(209,231,255,.24)')
       const center=top+h/2
       p.dot(xx+40,center,17,mine?lime:'rgba(200,227,255,.15)')
-      if (seat) p.icon(seat.bot?'settings':'single',xx+40,center,19,mine?ink:color)
+      if (mine) p.text('我',xx+40,center,15,ink)
+      else if (seat) p.icon(seat.bot?'settings':'single',xx+40,center,19,color)
       else p.text('+',xx+40,center,21,ice)
-      const label=seat ? seat.bot?seat.name:seat.name+(mine?' · 我':'') : '等待球友'
+      const label=seat?.name||'等待球友'
       const badge=seat ? !seat.online?'断线':owner?'房主':seat.bot?skills[seat.bot]:seat.ready?'已准备':'待准备' : host?'加机器人':'换位'
-      p.text(label,xx+68,center,16,mine?lime:seat?white:ice,'left')
+      p.text(label,xx+65,center-(rename?9:0),16,mine?lime:seat?white:ice,'left',true,120)
+      if(rename){
+        p.icon('edit',xx+72,center+11,14,ice)
+        p.text('修改昵称',xx+84,center+11,12,ice,'left')
+      }
       p.text(badge,xx+232,center,13,seat?.ready&&seat.online?lime:ice,'right')
       if (editable) p.icon('next',xx+244,center,14,ice)
     })
@@ -134,22 +148,58 @@ export function lobby(p:Paint) {
   p.text('VS',x+306,y+155,15,white)
   const empty=seats.some(s=>!s), ready=seats[net.me]?.ready
   const hint=room.waiting.length?'正在等球友重连':host?
-    empty?'把房间码告诉好友，或点空位添加机器人':canStart(room)?'阵容已就绪，可以开赛':'等待球友准备，调整阵容后需要重新准备':
+    empty?g.canShare?'分享邀请卡片或六位房间码，点空位可添加机器人':'把房间码告诉好友，或点空位添加机器人':canStart(room)?'阵容已就绪，可以开赛':'等待球友准备，调整阵容后需要重新准备':
     ready?'已准备，等待房主开赛':'点空位或机器人换位，选好队伍后点准备'
-  p.text(net.notice||hint,x+304,y+265,14,net.notice?'#ffc398':ice)
+  const notice=net.notice||(!room.invite?'好友房服务待更新，暂不支持邀请卡片和重连倒数':
+    !room.nicknames && g.prefs.nickname?'好友房服务待更新，本房间暂用球友编号':'')
+  p.text(notice||hint,x+304,y+265,14,notice?'#ffc398':ice)
   p.button('leave','离开房间',x+20,y+287,146,46,false,'back',15)
   if (host) {
     if (empty) p.button('fill','机器人补齐',x+177,y+287,149,46,false,'double',15)
     else p.text('点击球员管理位置',x+251,y+311,13,ice)
     if (canStart(room)) p.button('begin','开始比赛',x+338,y+287,250,46,true,'play',18)
+    else if (g.canShare) p.button('invite','邀请好友',x+338,y+287,250,46,true,'double',18)
     else inactive(p,empty?'等待球友加入':'等待准备',x+338,y+288,250)
-  } else p.button('ready',ready?'取消准备':'准备',x+178,y+287,410,46,!ready,'check',18)
+  } else {
+    if(g.canShare)p.button('invite','邀请好友',x+177,y+287,149,46,false,'double',15)
+    p.button('ready',ready?'取消准备':'准备',x+(g.canShare?338:178),y+287,g.canShare?250:410,46,!ready,'check',18)
+  }
   if (g.selected>=0 && g.selected<seats.length) seatMenu(p,room,g.selected)
 }
 
+export function confirmInvite(p:Paint) {
+  const {x,y}=p.panel(408,190,'收到好友邀请','INVITATION')
+  p.text('加入房间 '+p.g.invitation!.code+' ？',x+204,y+73,19,lime)
+  p.text(p.g.match?'将结束当前单机进度，再尝试加入':'将退出当前房间，再尝试加入',x+204,y+102,15,ice)
+  p.button('decline','留在这里',x+22,y+126,171,43)
+  p.button('accept','加入房间',x+211,y+126,175,43,true,'next')
+}
+
 export function waiting(p:Paint) {
+  const {room,busy,secondsLeft}=p.g.net
+  if (room?.countdown&&!busy) {
+    const x=p.l.w/2,y=p.l.h/2-6,b=p.l.full
+    p.rect(b.x,b.y,b.w,b.h,0,'rgba(2,16,37,.46)')
+    p.dot(x,y,65,'rgba(5,27,54,.89)','#64849e',2)
+    const start=-Math.PI/2
+    p.dot(x,y,65,undefined,lime,5,start,start+2*Math.PI*room.countdown/3)
+    p.text(room.countdown,x,y+2,78,lime)
+    p.rect(x-119,y+85,238,39,20,'rgba(6,29,54,.93)')
+    p.icon(room.countdownBot?'double':'check',x-96,y+104,18,lime)
+    const text=room.countdownBot?'机器人代打 · 即将继续':p.g.returned?'已回原位 · 由你操作':'球友已重连 · 即将继续'
+    p.text(text,x+12,y+105,16)
+    return
+  }
   const {x,y}=p.panel(366,176,p.g.waiting,'')
-  const paused=p.g.net.room?.paused && !p.g.net.room.waiting.length && !p.g.net.busy
-  p.text(paused?'房主继续后即可回到球场':'连接恢复后将自动继续',x+183,y+81,16,ice)
-  p.button('leave','离开房间',x+78,y+111,210,44,false,'back')
+  let hint='连接恢复后将自动回到房间'
+  if(room?.status==='playing'&&!room.invite)hint='旧版服务保位时间较短，请尽快恢复连接'
+  else if(busy&&room?.status==='playing'){
+    const grace=secondsLeft-STAND_IN_MS/1000
+    hint=grace>0?'保位剩余约 '+grace+' 秒，重连后倒数 3 秒':'可能已由机器人代打，还可尝试回位 '+secondsLeft+' 秒'
+  }else if(!busy&&room?.waiting.length&&room.waitSeconds!==undefined){
+    const name=room.waiting.length===1?room.waiting[0]:'球友'
+    hint='为'+name+'保位 '+room.waitSeconds+' 秒，超时后由机器人代打'
+  }else if(room?.paused&&!busy)hint='房主继续后即可回到球场'
+  p.text(hint,x+183,y+81,15,ice,'center',true,336)
+  p.button('leave',busy?'放弃重连并退出':'离开房间',x+78,y+111,210,44,false,'back')
 }

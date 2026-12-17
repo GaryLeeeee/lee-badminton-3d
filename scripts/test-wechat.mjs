@@ -14,6 +14,8 @@ assert.equal(config.appid,'')
 assert.equal(config.compileType,'game')
 assert.equal(config.miniprogramRoot,'game/')
 assert.equal(JSON.parse(readFileSync('wechat/game/game.json','utf8')).deviceOrientation,'landscape')
+const card=readFileSync('wechat/game/share.png')
+assert.equal(card.readUInt32BE(16)*4,card.readUInt32BE(20)*5)
 const bundle = readFileSync('wechat/game/game.js','utf8')
 assert.ok(!/\b(?:eval|new Function)\s*\(/.test(bundle))
 assert.ok(!bundle.includes('touristappid'))
@@ -111,7 +113,7 @@ async function testWx() {
   await check('击球')
   await p.evaluate(()=>{
     const g=globalThis.probe
-    g.fire('AudioInterruptionBegin');g.step()
+    g.fire('AudioInterruptionBegin');g.step();g.fire('AudioInterruptionEnd')
     g.choose('继续比赛')
     g.screen.windowHeight=844;g.screen.windowWidth=390;g.screen.safeArea=undefined
     g.fire('WindowResize');g.step()
@@ -151,6 +153,68 @@ async function testWx() {
   await p.close()
 }
 
+async function touchSettings() {
+  const p=await pageFor(844,390)
+  await bootWx(p,bundle,page=>page.evaluate(()=>{
+    globalThis.hostArgs[0].getDeviceBenchmarkInfo=({success})=>success({modelLevel:3})
+    // The native bridge has no DOM listeners. The browser test has to allow
+    // the underlying GPU to restore while the game observes the GL state.
+    document.querySelector('canvas').addEventListener('webglcontextlost',e=>e.preventDefault())
+  }))
+  const check=async (...words)=>{
+    const {labels,problems}=await p.evaluate(()=>globalThis.probe.status())
+    assert.deepEqual(problems,[])
+    for(const word of words)assert.ok(labels.includes(word),word+' missing from '+labels.join(','))
+  }
+  const choose=(...words)=>p.evaluate(words=>words.forEach(w=>globalThis.probe.choose(w)),words)
+  const pixels=()=>p.evaluate(()=>document.querySelector('canvas').width)
+  const low=await pixels()
+  await choose('对战设置','操作设置','左手','大','清晰','已关闭')
+  await check('已开启','大','左手','清晰')
+  assert.ok(await pixels()>low)
+  await capture(p,'wx-controls')
+  await choose('完成','开始比赛')
+  await check('点击左侧「发球」','拖动摇杆移动，松开自动追球')
+  await capture(p,'wx-left')
+  await choose('发球')
+  await p.evaluate(()=>{for(let i=0;i<5;i++)globalThis.probe.step(100)})
+  const state=await p.evaluate(()=>globalThis.probe.status())
+  assert.deepEqual(state.haptics,['light','light'])
+  assert.equal(state.data['badminton.touch.v1'].leftHanded,true)
+  await p.evaluate(()=>{
+    const g=globalThis.probe
+    g.fire('MemoryWarning');g.step()
+  })
+  assert.equal(await pixels(),low)
+  await p.evaluate(()=>{
+    const gl=document.querySelector('canvas').getContext('webgl2')
+    globalThis.loss=gl.getExtension('WEBGL_lose_context')
+    globalThis.loss.loseContext()
+  })
+  await p.waitForFunction(()=>document.querySelector('canvas').getContext('webgl2').isContextLost())
+  await p.evaluate(()=>globalThis.probe.step())
+  await p.evaluate(()=>globalThis.loss.restoreContext())
+  await p.waitForFunction(()=>!document.querySelector('canvas').getContext('webgl2').isContextLost())
+  await p.evaluate(()=>globalThis.probe.step())
+  await check('继续比赛','比赛暂停')
+  await choose('继续比赛')
+  await check('击球','冲刺')
+  await capture(p,'wx-restored')
+  for(const [width,height,name] of [[718,340,'compact'],[1024,768,'tablet'],[900,820,'fold']]){
+    await p.setViewportSize({width,height})
+    await p.evaluate(({width,height})=>{
+      const g=globalThis.probe
+      Object.assign(g.screen,{windowWidth:width,windowHeight:height,safeArea:{left:30,right:width-23,top:8,bottom:height-19}})
+      globalThis.hostArgs[0].getMenuButtonBoundingClientRect=()=>({left:width-152,right:width-22,top:5,bottom:38})
+      g.fire('WindowResize');g.step()
+    },{width,height})
+    await check('击球','杀球','冲刺')
+    await capture(p,'wx-'+name)
+  }
+  await p.close()
+  console.log('Touch options: mirrored controls, haptics, graphics, GPU loss and recovery, notch, tablet and foldable OK')
+}
+
 async function browserPreview() {
   const p=await pageFor(740,360)
   await p.goto(pathToFileURL('dist/touch.html').href)
@@ -171,6 +235,7 @@ async function browserPreview() {
 }
 try {
   await testWx()
+  await touchSettings()
   await browserPreview()
   assert.deepEqual(errors,[])
 } finally {

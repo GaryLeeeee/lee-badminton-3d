@@ -1,12 +1,13 @@
 import { emptyInput, STEP, teamOf, type State, type Skill, type Shot, type Seat } from '../game/model'
 import { FriendClient } from '../online/client'
-import { canStart } from '../game/protocol'
+import { canStart, friendCodePattern, invitePattern } from '../game/protocol'
+import { nickname, nicknameHint } from '../game/nickname'
 import { Match } from '../game/sim'
 import { preferenceKey, readPreferences, localPlayers, type Preferences } from './preferences'
 import { direction, hitTarget, type Layout, type Action, type Target } from './layout'
-import type { Contact, TouchHost, TouchPhase } from './host'
+import type { Contact, TouchHost, TouchPhase, LaunchQuery, ShareCard } from './host'
 
-export type Page = 'home' | 'settings' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby'
+export type Page = 'home' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby'
 
 export class TouchGame {
   page: Page = 'home'
@@ -16,44 +17,124 @@ export class TouchGame {
   readonly net: FriendClient
   code = ''
   selected = -1
+  returned=false
+  invitation?:{code:string;invite:string}
+  private lastInvite=''
+  private invitedAt=0
   private frame?: State
   private sentAt = 0
   private blocked = false
+  private epoch?:number
   pressed = new Map<number, Action>()
   private stickId?: number
   stick = direction(0, 0)
   private input = emptyInput()
   private remainder = 0
   private previous: Page = 'home'
+  private feedbackHits=0
+  private editingName=false
   revision = 0
 
-  constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms'>) {
+  constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'recovery' | 'share' | 'vibrate' | 'editNickname'>) {
     this.prefs = readPreferences(host)
-    this.net = new FriendClient(host.rooms, event => this.onNetwork(event))
+    this.net = new FriendClient(host.rooms, event => this.onNetwork(event),host.recovery)
+  }
+  recover() {
+    const code=this.net.recover()
+    if(code){this.code=code;this.pageTo('friends')}
+  }
+  get canShare() {
+    const r=this.net.room
+    return !!(this.host.share&&this.net.status==='connected'&&r?.invite&&r.status==='lobby'&&r.seats.includes(null))
+  }
+  card():ShareCard {
+    const room=this.net.room
+    if(!this.canShare||!room)return {title:'飞羽对决 · 来打一场羽毛球吧！',query:''}
+    const {doubles,target}=room.rules
+    return {title:'飞羽对决 · 来一场 '+target+' 分制'+(doubles?'双打':'单打')+'！',
+      query:'room='+room.code+'&invite='+room.invite}
+  }
+  openInvite(query?:LaunchQuery) {
+    if(!query || (query.room===undefined&&query.invite===undefined))return
+    const {room:code,invite}=query
+    if(typeof code!=='string'||!friendCodePattern.test(code)||typeof invite!=='string'||!invitePattern.test(invite)){
+      if(!this.match&&this.net.status==='idle'){
+        this.net.notice='邀请无效，请好友重新分享'
+        this.pageTo('friends')
+      }
+      return
+    }
+    if((this.net.room?.code===code&&this.net.room.invite===invite)||
+        (this.lastInvite===invite&&Date.now()-this.invitedAt<3000))return
+    this.lastInvite=invite;this.invitedAt=Date.now()
+    this.invitation={code,invite}
+    if(this.match)this.pause()
+    else this.release()
+    if(!this.match&&this.net.status==='idle')this.enterInvitation()
+  }
+  private enterInvitation() {
+    if(!this.invitation)return
+    const {code,invite}=this.invitation
+    this.invitation=undefined
+    if(this.net.status!=='idle')this.net.leave()
+    this.match=undefined;this.seats=[]
+    this.code=code;this.pageTo('friends')
+    this.net.join(code,invite,this.prefs.nickname)
   }
   get state() { return this.match?.s ?? this.frame ?? this.net.latest }
   get rules() { return this.match?.rules ?? this.net.room?.rules ?? this.prefs.rules }
   get me() { return Math.max(0,this.net.me) }
   get team() { return teamOf(this.me) }
   get available() { return !!this.host.rooms }
+  get canRename() {
+    return !!this.host.editNickname && !this.invitation && (
+      this.page==='friends' && this.net.status==='idle' ||
+      this.page==='lobby' && this.net.status==='connected' && this.net.room?.status==='lobby' && !!this.net.room.nicknames)
+  }
+  private async changeName() {
+    if(!this.canRename || !this.host.editNickname || this.editingName)return
+    const {net,prefs}=this, id=net.id, page=this.page
+    this.editingName=true
+    this.release()
+    try {
+      const text=await this.host.editNickname(prefs.nickname)
+      // An invitation or the host starting the match can invalidate an open editor.
+      if(text===undefined || !this.canRename || this.page!==page || net.id!==id)return
+      const name=nickname(text)
+      if(name===undefined){net.notice=nicknameHint;return}
+      prefs.nickname=name
+      this.save()
+      net.notice=''
+      if(net.room)net.send({type:'rename',name})
+    } catch {
+      if(this.canRename && net.id===id)net.notice='无法打开昵称输入框，请稍后重试'
+    } finally {
+      this.editingName=false
+      this.revision++
+    }
+  }
+  get canVibrate(){return !!this.host.vibrate}
   get waiting() {
     const {room,status} = this.net
     if (!room) return ''
     if (status==='reconnecting') return '正在重新连接'
     if (room.status==='playing' && room.waiting.length) return '等待球友重连'
+    if (room.countdown) return '即将继续比赛'
     if (room.paused && !this.net.host) return '房主已暂停比赛'
     return ''
   }
 
-  private onNetwork(event:'room'|'frame'|'status'|'exit') {
+  private onNetwork(event:'room'|'frame'|'status'|'exit'|'welcome') {
     const {room,latest} = this.net
     if (event==='frame') {
       if (!latest) return
+      if(!this.frame || this.net.frozen)this.feedbackHits=latest.hits
+      if(this.frame&&this.net.frozen){this.frame=latest;this.revision++}
       if (!this.frame) {
         this.frame=latest
         this.input={...emptyInput(),assist:this.prefs.assist}
-        this.pageTo('playing')
-        this.send()
+        this.pageTo(room?.paused&&this.net.host?'paused':'playing')
+        if(this.net.room?.status==='playing')this.send()
       }
       if (latest.phase==='end' && this.page!=='result') {
         this.frame=latest
@@ -63,18 +144,25 @@ export class TouchGame {
     }
     this.revision++
     if (event==='exit') {
-      this.frame=undefined; this.seats=[]; this.selected=-1; this.blocked=false
+      this.frame=undefined; this.seats=[]; this.selected=-1; this.blocked=false;this.returned=false
       this.pageTo('friends')
+      if(this.invitation)this.enterInvitation()
       return
     }
     if (!room) return
-    if (event==='room') {
+    if (event==='room'||event==='welcome') {
+      if(room.code===this.invitation?.code&&room.invite===this.invitation.invite)this.invitation=undefined
+      if(room.invite&&(event==='welcome'||this.epoch!==room.epoch))this.input={...emptyInput(),assist:this.prefs.assist}
+      this.epoch=room.epoch
+      if(event==='welcome'&&room.status==='playing')this.returned=true
+      if(!this.net.frozen||room.status!=='playing')this.returned=false
       this.selected=-1
       if (room.status==='lobby') {
         this.frame=undefined; this.seats=[]
         if (this.page!=='lobby') this.pageTo('lobby')
       } else {
         this.seats=room.seats as Seat[]
+        if(room.countdown && this.frame && this.page!=='playing')this.pageTo('playing')
       }
     }
     const blocked=this.net.frozen
@@ -86,16 +174,19 @@ export class TouchGame {
 
   private roomAction(action:Action):boolean {
     const net=this.net, room=net.room
-    if (action==='leave') { net.leave(); return true }
+    if (action==='decline') { this.invitation=undefined;this.release();return true }
+    if (action==='accept') { this.enterInvitation();return true }
+    if (action==='leave') { this.invitation=undefined;net.leave(); return true }
     if (net.busy && action!=='back') return true
+    if (action==='nickname') { void this.changeName(); return true }
     if (this.page==='friends') {
       if (action==='back') { net.leave(); this.pageTo('home'); return true }
       net.notice=''
       if (action.startsWith('digit-') && this.code.length<6) this.code+=action.slice(6)
       else if (action==='erase') this.code=this.code.slice(0,-1)
       else if (action==='clear-code') this.code=''
-      else if (action==='create') net.create(this.prefs.rules)
-      else if (action==='join') net.join(this.code)
+      else if (action==='create') net.create(this.prefs.rules,this.prefs.nickname)
+      else if (action==='join') net.join(this.code,undefined,this.prefs.nickname)
       else return false
     } else if (room && this.page==='lobby') {
       const at=this.selected, seat=room.seats[at]
@@ -104,6 +195,9 @@ export class TouchGame {
       else if (action==='kick' && net.host) net.send({type:'kick',at})
       else if (action.startsWith('level-') && net.host) net.send({type:'bot',at,level:Number(action.slice(6)) as Skill|0})
       else if (action==='fill' && net.host) net.send({type:'fill',level:2})
+      else if (action==='invite'&&this.canShare) {
+        try {this.host.share!(this.card())} catch {net.notice='分享未成功，可发送六位房间码'}
+      }
       else if (action==='ready' && !net.host) net.send({type:'ready',ready:!room.seats[net.me]?.ready})
       else if (action==='begin' && net.host && canStart(room)) net.send({type:'start'})
       if (!action.startsWith('seat-')) this.selected=-1
@@ -126,7 +220,7 @@ export class TouchGame {
     this.seats = localPlayers(this.prefs)
     this.match = new Match({...this.prefs.rules}, this.seats)
     this.input = {...emptyInput(), assist: this.prefs.assist}
-    this.remainder = 0
+    this.remainder = this.feedbackHits = 0
     this.pageTo('playing')
   }
   pause() {
@@ -159,9 +253,19 @@ export class TouchGame {
         if (this.match || this.frame) this.pageTo('playing')
         return
       case 'quit': this.pageTo('quit'); return
-      case 'help': this.previous = this.page; this.pageTo('help'); return
+      case 'controls': case 'help': this.previous = this.page; this.pageTo(action); return
       case 'settings': this.pageTo('settings'); return
-      case 'back': this.pageTo(this.page === 'help' ? this.previous : this.page === 'quit' ? 'paused' : 'home'); return
+      case 'back': this.pageTo(this.page === 'help'||this.page==='controls' ? this.previous : this.page === 'quit' ? 'paused' : 'home'); return
+      case 'right-hand': case 'left-hand': p.leftHanded=action==='left-hand';break
+      case 'size-0': case 'size-1': case 'size-2': p.controlSize=action==='size-0'?0:action==='size-1'?1:2;break
+      case 'graphics-auto': case 'graphics-low': case 'graphics-high':
+        p.graphics=action==='graphics-low'?'low':action==='graphics-high'?'high':'auto';break
+      case 'haptics':
+        if(!this.canVibrate)return
+        p.haptics=!p.haptics
+        if(p.haptics)this.vibrate('light')
+        break
+      case 'guide-done': case 'guide-again': p.guided=action==='guide-done';break
       case 'assist': p.assist = !p.assist; this.input.assist = p.assist; break
       case 'sound': p.sound = !p.sound; break
       case 'realHits': p.realHits = !p.realHits; break
@@ -218,12 +322,21 @@ export class TouchGame {
     for (const pressed of this.pressed.values()) if (pressed === action) return true
     return false
   }
+  private vibrate(strength:'light'|'medium') {
+    try{this.host.vibrate?.(strength)}catch{ /* Unsupported by some hosts. */ }
+  }
+  private feedback(state:State) {
+    if(this.page!=='playing'||this.waiting)return
+    if(this.prefs.haptics && state.hits>this.feedbackHits && state.last===this.me)this.vibrate(state.flight?.stroke==='smash'?'medium':'light')
+    this.feedbackHits=state.hits
+    if(!this.prefs.guided && state.phase==='point')this.act('guide-done')
+  }
   touch(phase: TouchPhase, contacts: Contact[], layout: Layout, targets: Target[]) {
     if (layout.portrait) return
     if (phase === 'cancel' && !contacts.length) { this.release(); return }
     const points = contacts.map(p => layout.local(p))
     // A single multi-touch event may contain both an aim and a hit.
-    if (phase === 'start' && this.page === 'playing' && !this.waiting && this.stickId === undefined) {
+    if (phase === 'start' && this.page === 'playing' && !this.waiting && !this.invitation && this.stickId === undefined) {
       const stick = points.find(p => layout.controlAt(p)?.action === 'stick')
       if (stick) {
         this.stickId = stick.id
@@ -236,7 +349,7 @@ export class TouchGame {
         if (this.pressed.has(p.id)) continue
         const action = hitTarget(targets, p)
         if (action) this.pressed.set(p.id, action)
-        else if (this.page === 'playing' && !this.waiting) {
+        else if (this.page === 'playing' && !this.waiting && !this.invitation) {
           const pad = layout.controlAt(p)
           if (pad && pad.action !== 'stick') {
             this.pressed.set(p.id, pad.action)
@@ -262,7 +375,8 @@ export class TouchGame {
   advance(dt: number) {
     if (this.net.room) {
       if (this.frame) this.frame=this.net.sample()
-      if (this.page==='playing' && Date.now()-this.sentAt>=400) this.send()
+      if(this.frame)this.feedback(this.frame)
+      if (this.page==='playing' && !this.net.frozen && Date.now()-this.sentAt>=400) this.send()
       return
     }
     if (!this.match || this.page !== 'playing') return
@@ -272,5 +386,6 @@ export class TouchGame {
       this.match.step()
       if (this.match.s.phase === 'end') { this.pageTo('result'); break }
     }
+    this.feedback(this.match.s)
   }
 }

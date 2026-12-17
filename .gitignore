@@ -12,6 +12,7 @@ build/
 # WeChat game bundle, local AppID and DevTools preferences
 /wechat/game/game.js
 /wechat/game/game.js.map
+/wechat/game/share.png
 /wechat/project.config.json
 project.private.config.json
 .wechatide/

@@ -1,10 +1,13 @@
-import type { Connector } from '../online/client'
+import type { Connector, RecoveryStore } from '../online/client'
 
 // Coordinates are logical pixels. Only the adapter knows how its host
 // allocates canvases, dispatches contacts or persists an object.
 export type Contact = { id: number; x: number; y: number }
 export type TouchPhase = 'start' | 'move' | 'end' | 'cancel'
 export type Bounds = { left: number; top: number; right: number; bottom: number }
+export type ShareCard = {title:string;query:string}
+export type LaunchQuery = Record<string,unknown>
+export type Surface=HTMLCanvasElement & { pollContext?:(gl:WebGLRenderingContext|WebGL2RenderingContext)=>void }
 export type Screen = {
   width: number; height: number; pixelRatio: number
   safeArea?: Bounds; menu?: Bounds
@@ -14,12 +17,24 @@ export type GameEvents = {
   resize: () => void
   visibility: (visible: boolean, keepSocket?: boolean) => void
   interrupt: () => void
+  audioResume:()=>void
+  memoryWarning:()=>void
+  deviceLevel:(level:number)=>void
+  network:(connected:boolean,type:string)=>void
+  invite:(query?:LaunchQuery)=>void
+  card:()=>ShareCard
 }
 export interface TouchHost {
   rooms?: Connector
+  // undefined cancels the edit. An empty value restores an automatic alias.
+  editNickname?:(current:string)=>Promise<string|undefined>
+  vibrate?:(strength:'light'|'medium')=>void
+  recovery?:RecoveryStore
+  share?:(card:ShareCard)=>void
+  launch?:()=>LaunchQuery|undefined
   screen(): Screen
   // First request is the visible WebGL canvas, others are 2D scratch surfaces.
-  createCanvas(visible: boolean): HTMLCanvasElement
+  createCanvas(visible: boolean): Surface
   read(key: string): unknown
   save(key: string, value: unknown): void
   audio(): AudioContext | undefined

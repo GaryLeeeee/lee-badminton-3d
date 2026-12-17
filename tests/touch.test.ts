@@ -5,6 +5,7 @@ import { Match } from '../src/game/sim'
 import { TouchGame } from '../src/touch/game'
 import { Layout, direction, type Control, type Target } from '../src/touch/layout'
 import { preferenceKey } from '../src/touch/preferences'
+import { nickname, nicknameHint } from '../src/game/nickname'
 
 const phone = new Layout({
   width: 844, height: 390, pixelRatio: 3,
@@ -26,6 +27,41 @@ function pad(action: Control, id: number, dx=0, dy=0) {
 function advance(g:TouchGame,frames:number) {
   for(let i=0;i<frames;i++)g.advance(STEP)
 }
+
+test('friend names are optional, validated locally and saved without changing solo play',async()=>{
+  const {host,saved}=fixture()
+  let next:string|undefined='  羽毛球Max88  '
+  const g=new TouchGame({...host,editNickname:async()=>next})
+  assert.equal(g.prefs.nickname,'')
+  g.act('friends')
+  g.act('nickname');await Promise.resolve()
+  assert.equal(new TouchGame(host).prefs.nickname,'羽毛球Max88')
+  for(const bad of ['第九个字就会超长了','<姓名>','\u200b','a\nB','🥎','a\u202eb']) {
+    next=bad;g.act('nickname');await Promise.resolve()
+    assert.equal(g.net.notice,nicknameHint)
+    assert.equal(g.prefs.nickname,'羽毛球Max88')
+  }
+  next=undefined;g.act('nickname');await Promise.resolve()
+  assert.equal(g.prefs.nickname,'羽毛球Max88')
+  g.act('back');g.act('play')
+  assert.equal(g.seats[0].name,'我')
+  g.act('home');g.act('friends')
+  next='';g.act('nickname');await Promise.resolve()
+  assert.equal(new TouchGame(host).prefs.nickname,'')
+  saved.set(preferenceKey,{nickname:{name:'not a string'}})
+  assert.equal(new TouchGame(host).prefs.nickname,'')
+  assert.equal(nickname('   '),'')
+})
+
+test('a late nickname dialog cannot apply after leaving or write to a different room',async()=>{
+  const {host,saved}=fixture()
+  let done!:(value:string)=>void
+  const g=new TouchGame({...host,editNickname:()=>new Promise(resolve=>{done=resolve})})
+  g.act('friends');g.act('nickname');g.act('back')
+  done('小羽');await Promise.resolve()
+  assert.equal(g.prefs.nickname,'')
+  assert.equal(saved.size,0)
+})
 
 test('mobile preferences sanitize old data, persist individual bot skills and never mutate an active lineup',()=>{
   const {game,host,saved}=fixture()
@@ -178,4 +214,58 @@ test('mobile matches reach the result panel and restart with a clean score in bo
     assert.deepEqual(g.match!.s.score,[0,0])
     assert.equal(g.match!.s.players.length,mode==='singles'?2:4)
   }
+})
+
+test('mirrored controls of all sizes stay reachable and distinct on cutouts, foldable and tablet screens',()=>{
+  const screens=[phone.screen,
+    {width:720,height:340,pixelRatio:3,safeArea:{left:39,right:684,top:5,bottom:327},menu:{left:558,top:4,bottom:39,right:680}},
+    {width:1024,height:768,pixelRatio:2,safeArea:{left:0,right:1024,top:24,bottom:740}},
+    {width:926,height:850,pixelRatio:3,safeArea:{left:6,right:905,top:21,bottom:822}},
+    {width:900,height:360,pixelRatio:2,safeArea:{left:0,right:840,top:12,bottom:350}}]
+  for(const screen of screens)for(const controlSize of [0,1,2] as const){
+    const a=new Layout(screen,{controlSize,leftHanded:false}),b=new Layout(screen,{controlSize,leftHanded:true})
+    for(const [i,p] of a.pads.entries()){
+      const mate=b.pads[i]
+      assert.equal(mate.action,p.action)
+      assert.equal(mate.r,p.r)
+      assert.ok(Math.abs(p.x+mate.x-b.w)<.001)
+    }
+    for(const l of [a,b]){
+      assert.ok(!l.portrait)
+      if(screen.menu)assert.ok((l.pauseX+24)*l.scale+l.left<screen.menu.left||l.top>=screen.menu.bottom)
+      for(const pad of l.pads){
+        assert.ok(pad.x-pad.r>=0 && pad.x+pad.r<=l.w && pad.y-pad.r>=0 && pad.y+pad.r<=l.h)
+        const at=l.local({id:11,x:pad.x*l.scale+l.left,y:pad.y*l.scale+l.top})
+        assert.equal(l.controlAt(at)?.action,pad.action)
+        for(const peer of l.pads)if(peer!==pad)assert.ok(Math.hypot(peer.x-pad.x,peer.y-pad.y)>peer.r+pad.r)
+      }
+    }
+  }
+})
+
+test('touch preferences persist, confirmed local strokes vibrate once, first rally tips can be replayed',()=>{
+  const {host}=fixture()
+  const pulses:string[]=[]
+  const game=new TouchGame({...host,vibrate:strength=>pulses.push(strength)})
+  game.act('settings');game.act('controls');game.act('left-hand');game.act('size-2')
+  game.act('graphics-low');game.act('haptics');game.act('back')
+  assert.equal(game.page,'settings')
+  assert.deepEqual(pulses,['light'])
+  const restored=new TouchGame(host)
+  assert.deepEqual(restored.prefs,game.prefs)
+  assert.deepEqual([restored.prefs.leftHanded,restored.prefs.controlSize,restored.prefs.graphics],[true,2,'low'])
+  const layout=new Layout(phone.screen,game.prefs)
+  game.act('play')
+  const shot=layout.pads.find(p=>p.action==='auto')!
+  game.touch('start',[point(shot.x,shot.y,4)],layout,[])
+  assert.equal(pulses.length,1,'touch down alone is not a confirmed hit')
+  advance(game,60)
+  assert.equal(game.state?.hits,1)
+  assert.deepEqual(pulses,['light','light'])
+  for(let i=0;i<1600&&!game.prefs.guided;i++)game.advance(STEP)
+  assert.equal(new TouchGame(host).prefs.guided,true)
+  assert.equal(pulses.length,2,'no feedback on the opponent shot')
+  game.pause();game.act('controls');game.act('guide-again');game.act('back')
+  assert.equal(game.page,'paused')
+  assert.equal(new TouchGame(host).prefs.guided,false)
 })

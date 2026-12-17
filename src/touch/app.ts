@@ -5,10 +5,11 @@ import { Stage, type VideoPrefs, type Viewport } from '../visuals/stage'
 import type { TouchHost } from './host'
 import { Layout, type Target } from './layout'
 import { TouchGame } from './game'
+import { MobileQuality } from './quality'
 import { Paint, ink, lime } from './paint'
-import { home, settings, tutorial, pauseMenu, confirmExit, results } from './menus'
+import { home, settings, controls, tutorial, pauseMenu, confirmExit, results } from './menus'
 import { playing } from './hud'
-import { friends, lobby, waiting } from './rooms'
+import { friends, lobby, waiting, confirmInvite } from './rooms'
 
 // A single display canvas is shared by the 3D scene and the orthographic
 // overlay. Only upload the 2D texture when the menus or HUD change.
@@ -31,9 +32,9 @@ class Overlay {
     }))
     this.scene.add(this.quad)
   }
-  resize(l: Layout) {
+  resize(l: Layout,low=false) {
     const {width, height, pixelRatio} = l.screen
-    const ratio = Math.min(2, pixelRatio, Math.sqrt(1350000 / (width * height)))
+    const ratio = Math.min(low?1.5:2, pixelRatio, Math.sqrt((low?800000:1350000) / (width * height)))
     this.surface.width = Math.round(width * ratio)
     this.surface.height = Math.round(height * ratio)
     this.texture.dispose()
@@ -54,12 +55,14 @@ class Overlay {
         p.rect(b.x,b.y,b.w,b.h,0,ink)
         p.icon('feather',layout.w/2,layout.h/2-86,98,lime)
         p.text('请横屏游玩',layout.w/2,layout.h/2+24,41)
-      } else if (g.waiting) waiting(p)
+      } else if (g.invitation&&!g.net.busy) confirmInvite(p)
+      else if (g.waiting) waiting(p)
       else switch (g.page) {
         case 'home': home(p); break
         case 'friends': friends(p); break
         case 'lobby': lobby(p); break
         case 'settings': settings(p); break
+        case 'controls': controls(p); break
         case 'help': tutorial(p); break
         case 'playing': playing(p,stage); break
         case 'paused': pauseMenu(p); break
@@ -82,40 +85,77 @@ class Overlay {
 
 export function mountTouch(host: TouchHost) {
   const display = host.createCanvas(true)
-  let layout = new Layout(host.screen())
+  const game = new TouchGame(host)
+  const prefs = game.prefs
+  let layout = new Layout(host.screen(),prefs)
   const viewport: Viewport = {
     innerWidth: layout.screen.width, innerHeight: layout.screen.height,
     devicePixelRatio: layout.screen.pixelRatio, compact: true
   }
-  const game = new TouchGame(host)
-  const prefs = game.prefs
-  const video: VideoPrefs = {quality: 0, cues: prefs.cues, camera: prefs.camera, fx: true}
+  game.recover()
+  game.openInvite(host.launch?.())
+  const quality=new MobileQuality(prefs)
+  const video: VideoPrefs = {quality: quality.level, cues: prefs.cues, camera: prefs.camera, fx: quality.level!==0}
   const stage = withTouchSurfaces(() => host.createCanvas(false), () => new Stage(display,video,viewport))
   const overlay = new Overlay(host.createCanvas(false))
-  overlay.resize(layout)
+  overlay.resize(layout,quality.level===0)
   const sound = new Sound(prefs.sound, prefs.realHits, () => host.audio())
-  let audioOK = true
+  let audioOK = true, interrupted=false
   const audio = (fn: () => void) => {
-    if (!audioOK) return
+    if (!audioOK||interrupted) return
     try { fn() } catch { audioOK = false; sound.dispose() }
   }
   let running = true, frame = 0, last = 0, previousRevision = -1, round = -1
+  let lost=false
+  const restoreAudio=()=>{
+    if(!running||interrupted||lost)return
+    audioOK=true
+    if(game.state)sound.align(game.state)
+    audio(()=>sound.unlock())
+  }
   const resize = () => {
-    layout = new Layout(host.screen())
+    if(lost)return
+    layout = new Layout(host.screen(),prefs)
     if (layout.portrait) game.pause()
     else game.release()
     viewport.innerWidth = layout.screen.width; viewport.innerHeight = layout.screen.height
     viewport.devicePixelRatio = layout.screen.pixelRatio
-    stage.resize(); overlay.resize(layout); last = 0
+    stage.resize(); overlay.resize(layout,quality.level===0); last = 0
+    quality.reset()
   }
+  const contextLost=(event:Event)=>{
+    event.preventDefault()
+    if(lost)return
+    lost=true
+    game.hide()
+    sound.suspend()
+    overlay.targets=[]
+  }
+  const contextRestored=()=>{
+    lost=false
+    if(!running)return
+    quality.pressure()
+    game.net.show(); resize(); restoreAudio()
+    previousRevision=-1
+  }
+  display.addEventListener('webglcontextlost',contextLost)
+  display.addEventListener('webglcontextrestored',contextRestored)
   const update = () => {
     if (!running) return
+    display.pollContext?.(stage.renderer.getContext())
+    if(lost)return
     const now = Date.now()
     game.net.tick(now)
-    const moving = game.page === 'home' || game.page === 'playing'
+    if(video.quality!==quality.level){
+      video.quality=quality.level;video.fx=quality.level!==0
+      stage.resize();overlay.resize(layout,quality.level===0);previousRevision=-1
+    }
+    const playing=game.page==='playing' && !game.waiting && !game.invitation && !layout.portrait
+    const moving = game.page === 'home' || playing
     const dirty = game.revision !== previousRevision
     if (!dirty && (!moving || (game.page === 'home' && now-last<32))) return
     const dt = last ? Math.min(.12,Math.max(0,(now-last)/1000)) : 0
+    if(playing&&last)quality.sample((now-last)/1000)
     last = now
     game.advance(dt)
     video.cues=prefs.cues; video.camera=prefs.camera
@@ -123,10 +163,13 @@ export function mountTouch(host: TouchHost) {
     if (state) {
       if (game.net.room && round!==game.net.room.round) {
         round=game.net.room.round
-        audio(() => sound.start())
+        if(state.hits||game.waiting)sound.align(state)
+        else audio(() => sound.start())
       }
-      stage.game(state,game.rules,game.me,game.page==='playing' && !game.waiting ? dt : 0)
-      audio(() => sound.observe(state,game.team))
+      stage.game(state,game.rules,game.me,playing ? dt : 0)
+      const room=game.net.room
+      if(game.net.busy||room?.countdown||room?.waiting.length||game.returned)sound.align(state)
+      else audio(() => sound.observe(state,game.team))
     } else {
       round=-1
       stage.home(dt,game.rules.venue)
@@ -145,10 +188,14 @@ export function mountTouch(host: TouchHost) {
   }
   const unlisten = host.listen({
     touch(phase, contacts) {
-      if (!running) return
-      const before=game.page, match=game.match
+      if (!running||lost) return
+      const before=game.page, match=game.match, oldSize=prefs.controlSize
       if (phase==='start') audio(() => sound.unlock())
       game.touch(phase,contacts,layout,overlay.targets)
+      if(oldSize!==prefs.controlSize||prefs.leftHanded!==layout.mirrored){
+        layout=new Layout(layout.screen,prefs)
+        game.release()
+      }
       if (before!==game.page || match!==game.match) {
         last=0
         overlay.targets=[]
@@ -161,16 +208,24 @@ export function mountTouch(host: TouchHost) {
       })
     },
     resize,
+    memoryWarning(){quality.pressure()},
+    deviceLevel:level=>quality.device(level),
+    audioResume(){interrupted=false;restoreAudio()},
+    network(connected,type){game.net.network(connected,type)},
+    card:()=>game.card(),
+    invite:query=>game.openInvite(query),
     visibility(visible,keepSocket) {
       if (!visible) {
         game.hide(keepSocket); sound.suspend(); running=false
         host.cancelFrame(frame)
       } else if (!running) {
-        game.net.show(); resize(); running=true; frame=host.frame(tick)
-        audio(() => sound.unlock())
+        running=true
+        if(!lost){game.net.show(); resize();restoreAudio()}
+        frame=host.frame(tick)
       }
     },
     interrupt() {
+      interrupted=true
       if (game.net.room) game.release()
       else game.pause()
       sound.suspend(); last=0
@@ -178,6 +233,8 @@ export function mountTouch(host: TouchHost) {
   })
   tick()
   return () => {
+    display.removeEventListener('webglcontextlost',contextLost)
+    display.removeEventListener('webglcontextrestored',contextRestored)
     running=false; game.net.leave(); host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
   }
 }

@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import { WebSocketServer } from 'ws'
 import { Hub } from './hub'
+import { FRIEND_VERSION } from '../game/protocol'
 
-type Common = { port: number; grace?: number }
+type Common = { port: number; grace?: number; standInMs?: number }
 type Options = Common & (
   | { appId: string; preview?: never; loopback?: boolean }
   | { preview: string; appId?: never }
@@ -25,7 +26,8 @@ export async function startOnline(options: Options) {
   const server = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET' && req.url === '/healthz') {
-      res.writeHead(200, {'Content-Type':'text/plain'}).end('ok')
+      res.writeHead(200, {'Content-Type':'text/plain','X-Badminton-Version':FRIEND_VERSION,
+        'X-Badminton-Features':'nicknames'}).end('ok')
     } else if (demo && req.url === '/' && req.method === 'GET') {
       res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(preview)
     } else {
@@ -39,7 +41,7 @@ export async function startOnline(options: Options) {
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('无法监听对战端口')
-  const hub = new Hub({mode:'friends', grace:options.grace})
+  const hub = new Hub({mode:'friends', grace:options.grace, standInMs:options.standInMs})
   server.on('upgrade', (req, socket, head) => {
     const deny = (status: string) => socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\n\r\n')
     if (req.method !== 'GET' || req.url !== '/play') return deny('404 Not Found')

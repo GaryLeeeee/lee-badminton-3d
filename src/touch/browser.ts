@@ -1,4 +1,5 @@
 import { mountTouch } from './app'
+import { nicknameHint } from '../game/nickname'
 import type { GameEvents, TouchHost, TouchPhase } from './host'
 
 const screen = document.querySelector('canvas')!
@@ -15,15 +16,18 @@ function listen(events: GameEvents) {
   screen.addEventListener('pointerdown',start); screen.addEventListener('pointermove',move)
   screen.addEventListener('pointerup',end); screen.addEventListener('pointercancel',cancel)
   window.addEventListener('blur',events.interrupt); window.addEventListener('resize',events.resize)
+  window.addEventListener('focus',events.audioResume)
   document.addEventListener('visibilitychange',visible)
   return () => {
     screen.removeEventListener('pointerdown',start); screen.removeEventListener('pointermove',move)
     screen.removeEventListener('pointerup',end); screen.removeEventListener('pointercancel',cancel)
     window.removeEventListener('blur',events.interrupt); window.removeEventListener('resize',events.resize)
+    window.removeEventListener('focus',events.audioResume)
     document.removeEventListener('visibilitychange',visible)
   }
 }
 const host: TouchHost = {
+  editNickname:async current=>window.prompt('好友房昵称 · 同房可见\n'+nicknameHint,current)??undefined,
   // Only the loopback preview serves the touch client with a room endpoint.
   rooms: location.protocol==='http:' && location.hostname==='127.0.0.1' ? {
     connect(events) {

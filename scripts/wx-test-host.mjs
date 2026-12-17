@@ -2,7 +2,7 @@
 export async function bootWx(p,bundle,beforeBoot) {
   await p.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#132649}canvas{width:100vw;height:100vh;display:block}</style><canvas></canvas>')
   await p.evaluate(() => {
-    const calls = {}, data = {}, problems = []
+    const calls = {}, data = {}, problems = [], shares=[], haptics=[]
     let visible = true, clock = 1000, frame, position = {}, labels = [], touches = new Map()
     const screen = {
       windowWidth:844,windowHeight:390,pixelRatio:2.5,
@@ -38,9 +38,12 @@ export async function bootWx(p,bundle,beforeBoot) {
       createCanvas:canvas,getWindowInfo:()=>screen,
       getMenuButtonBoundingClientRect:()=>({left:703,right:785,top:6,bottom:38}),
       getStorageSync:key=>data[key],setStorageSync:(key,value)=>data[key]=structuredClone(value),
+      removeStorageSync:key=>delete data[key],
+      shareAppMessage:card=>shares.push(card),vibrateShort:option=>haptics.push(option.type),
       showModal:msg=>problems.push(msg.content)
     }
-    for (const name of ['TouchStart','TouchMove','TouchEnd','TouchCancel','WindowResize','Show','Hide','AudioInterruptionBegin']) {
+    for (const name of ['TouchStart','TouchMove','TouchEnd','TouchCancel','WindowResize','Show','Hide','AudioInterruptionBegin',
+      'AudioInterruptionEnd','NetworkStatusChange','ShareAppMessage','MemoryWarning']) {
       wx['on'+name]=cb=>calls[name]=cb
       wx['off'+name]=()=>delete calls[name]
     }
@@ -65,8 +68,9 @@ export async function bootWx(p,bundle,beforeBoot) {
     class ManualDate extends Date {static now(){return clock}}
     globalThis.hostArgs=[wx, f=>{frame=f;return 1}, ()=>{frame=undefined},ManualDate]
     globalThis.probe={
-      step,tap,event,choose,fire:name=>calls[name](),screen,
-      status:()=>({labels,problems,data,scheduled:!!frame})
+      step,tap,event,choose,fire:(name,payload)=>calls[name](payload),screen,
+      advanceTo:time=>{clock=Math.max(time,clock)},
+      status:()=>({labels,problems,data,shares,haptics,scheduled:!!frame})
     }
   })
   if (beforeBoot) await beforeBoot(p)

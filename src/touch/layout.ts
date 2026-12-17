@@ -1,13 +1,16 @@
 import { clamp, type Shot } from '../game/model'
 import type { Contact, Screen } from './host'
+import type { Preferences } from './preferences'
 
 export type Control = Shot | 'dash' | 'stick'
 export type Action = Control | 'play' | 'home' | 'pause' | 'resume' | 'help' | 'settings' |
+  'controls' | 'right-hand' | 'left-hand' | 'haptics' | 'guide-done' | 'guide-again' |
+  'graphics-auto' | 'graphics-low' | 'graphics-high' | `size-${0|1|2}` |
   'back' | 'quit' | 'singles' | 'doubles' | 'sound' | 'realHits' | 'assist' | 'cues' | 'camera' |
   'prev' | 'next' | `target-${5|11|21}` | `bot-${number}-${number}` |
-  'friends' | 'create' | 'join' | 'erase' | 'clear-code' | `digit-${number}` |
+  'friends' | 'nickname' | 'create' | 'join' | 'erase' | 'clear-code' | `digit-${number}` |
   'leave' | 'ready' | 'begin' | 'fill' | 'again' | `seat-${number}` | 'close-seat' |
-  'move-seat' | 'kick' | `level-${0|1|2|3}`
+  'move-seat' | 'kick' | 'invite' | 'accept' | 'decline' | `level-${0|1|2|3}`
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Target = Rect & {action: Action; circle?: boolean}
 export type Pad = {action: Control; x: number; y: number; r: number}
@@ -23,7 +26,9 @@ export class Layout {
   readonly pauseX: number
   readonly portrait: boolean
   readonly pads: Pad[]
-  constructor(readonly screen: Screen) {
+  readonly factor:number
+  readonly mirrored:boolean
+  constructor(readonly screen: Screen, controls?:Pick<Preferences,'leftHanded'|'controlSize'>) {
     const {width, height, safeArea: safe, menu} = screen
     this.portrait = height > width
     const valid = safe && safe.right > safe.left && safe.bottom > safe.top &&
@@ -31,23 +36,29 @@ export class Layout {
     this.left = valid ? Math.max(0, safe.left) : 0
     this.top = valid ? Math.max(0, safe.top) : 0
     const w = (valid ? safe.right : width) - this.left
-    const h = (valid ? safe.bottom : height) - this.top
+    let h = (valid ? safe.bottom : height) - this.top
+    // On short displays the capsule can intersect the lobby header. Keep
+    // touch targets and painted panels in the same reduced safe rectangle.
+    if(menu && menu.left>width*.52 && menu.left-this.left < w/2+275*Math.min(w/700,h/390) &&
+      menu.bottom>this.top&&menu.bottom-this.top<h*.2 && h/390<w/700*1.25){
+      h-=menu.bottom+5-this.top
+      this.top=menu.bottom+5
+    }
     this.scale = Math.max(.1, Math.min(w / 700, h / 390))
     this.w = w / this.scale
     this.h = h / this.scale
     this.full = {x: -this.left / this.scale, y: -this.top / this.scale, w: width / this.scale, h: height / this.scale}
-    const capsule = menu && menu.left > width * .52 && menu.left < width && menu.top < this.top + 60 * this.scale
+    const capsule = menu && menu.bottom>this.top && menu.left > width * .52 && menu.left < width && menu.top < this.top + 60 * this.scale
     const right = capsule ? (menu.left - this.left) / this.scale : this.w
     this.pauseX = Math.min(this.w - 35, right - 35)
-    const x = this.w - 76, y = this.h - 64
-    this.pads = [
-      {action: 'stick', x: 86, y: this.h - 82, r: 59},
-      {action: 'dash', x: 171, y: this.h - 118, r: 28},
-      {action: 'auto', x, y, r: 45},
-      {action: 'clear', x: x - 92, y: y + 7, r: 32},
-      {action: 'drop', x: x - 76, y: y - 67, r: 31},
-      {action: 'smash', x: x + 1, y: y - 98, r: 34}
-    ]
+    this.mirrored=!!controls?.leftHanded
+    const k=this.factor=[.86,1,1.17][controls?.controlSize??1]
+    const pad=(action:Control,right:boolean,edge:number,bottom:number,radius:number):Pad=>({
+      action,x:right!==this.mirrored ? this.w-edge*k : edge*k,y:this.h-bottom*k,r:radius*k
+    })
+    this.pads = [pad('stick',false,86,82,59),pad('dash',false,171,118,28),
+      pad('auto',true,76,64,45),pad('clear',true,168,57,32),
+      pad('drop',true,152,131,31),pad('smash',true,75,162,34)]
   }
   local(p: Contact): Contact {
     return {id: p.id, x: (p.x - this.left) / this.scale, y: (p.y - this.top) / this.scale}
@@ -55,7 +66,8 @@ export class Layout {
   controlAt(p: Contact): Pad | undefined {
     const direct = this.pads.find(c => Math.hypot(p.x - c.x, p.y - c.y) <= c.r + 5)
     if (direct) return direct
-    if (p.x >= 0 && p.x <= 145 && p.y >= this.h - 176 && p.y <= this.h + 4) return this.pads[0]
+    const edge=this.mirrored?this.w-p.x:p.x
+    if (edge >= 0 && edge <= 145*this.factor && p.y >= this.h - 176*this.factor && p.y <= this.h + 4) return this.pads[0]
   }
 }
 

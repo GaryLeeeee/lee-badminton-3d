@@ -69,3 +69,25 @@ test('classic preview, master mute and switching back do not replay a muted shot
   assert.equal(played.length,1)
   assert.equal(played[0].length,6000)
 })
+
+test('closed audio contexts are rebuilt, interruption recovery never replays a stale rally',()=>{
+  let created=0,resumed=0
+  const ctx={state:'interrupted',destination:{},createGain:()=>({gain:{},connect(){}}),resume(){resumed++;this.state='running'}}
+  const sound=new Sound(true,true,()=>{
+    created++
+    ctx.state='interrupted'
+    return ctx as unknown as AudioContext
+  })
+  sound.unlock()
+  assert.equal(resumed,1)
+  ctx.state='closed'
+  sound.unlock()
+  assert.equal(created,2)
+  assert.equal(resumed,2)
+  const bridge=basicAudio()
+  bridge.sound.align(shot(5,'smash'))
+  bridge.sound.observe(shot(5,'smash'),0)
+  assert.equal(bridge.played.length,0)
+  bridge.sound.observe(shot(6,'clear'),0)
+  assert.equal(bridge.played.length,1)
+})

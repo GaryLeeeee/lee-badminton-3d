@@ -23,6 +23,7 @@ export class Sound {
   unlock() {
     if(!this.enabled)return
     try{
+      if(this.ctx?.state==='closed')this.dispose()
       if(!this.ctx){
         const a=this.createContext()
         if(!a)return
@@ -39,11 +40,20 @@ export class Sound {
           !gain.exponentialRampToValueAtTime || !gain.linearRampToValueAtTime
         this.ctx=a
       }
-      if(this.ctx.state==='suspended')this.ctx.resume()?.catch(()=>{})
+      if(this.ctx.state==='suspended'||String(this.ctx.state)==='interrupted')this.ctx.resume()?.catch(()=>{})
     }catch{}
   }
   suspend(){ try{ this.ctx?.suspend()?.catch(()=>{}) }catch{} }
-  dispose(){ try{ this.ctx?.close()?.catch(()=>{}) }catch{} }
+  dispose(){
+    try{if(this.ctx?.state!=='closed')this.ctx?.close()?.catch(()=>{})}catch{}
+    this.ctx=this.channel=this.noise=this.clips=undefined
+    this.fallback=false
+  }
+  align(s:State) {
+    this.hit=s.hits
+    this.points=s.score[0]+s.score[1]
+    this.end=s.phase==='end'
+  }
   mute(on:boolean) {
     this.enabled=!on
     if(!on)this.unlock()

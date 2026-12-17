@@ -1,15 +1,22 @@
 import { asRules, makeBot, type Rules, type Seat, type Skill } from '../game/model'
+import { nickname } from '../game/nickname'
 import type { TouchHost } from './host'
 
 export const preferenceKey = 'badminton.touch.v1'
 export type Preferences = {
   rules: Rules
+  nickname: string
   bots: Skill[]
   assist: boolean
   cues: boolean
   sound: boolean
   realHits: boolean
   camera: 0 | 1
+  leftHanded:boolean
+  controlSize:0|1|2
+  haptics:boolean
+  graphics:'auto'|'low'|'high'
+  guided:boolean
 }
 
 export function readPreferences(host: Pick<TouchHost, 'read'>): Preferences {
@@ -20,12 +27,16 @@ export function readPreferences(host: Pick<TouchHost, 'read'>): Preferences {
   } catch { /* Storage is optional. */ }
   return {
     rules: asRules(data.rules),
+    nickname:nickname(data.nickname)??'',
     bots: [0, 1, 2, 3].map(i => {
       const level = data.bots?.[i]
       return level === 1 || level === 2 || level === 3 ? level : i === 2 ? 2 : 1
     }),
     assist: data.assist !== false, cues: data.cues !== false, sound: data.sound !== false,
-    realHits: data.realHits !== false, camera: data.camera === 1 ? 1 : 0
+    realHits: data.realHits !== false, camera: data.camera === 1 ? 1 : 0,
+    leftHanded:data.leftHanded===true, haptics:data.haptics===true, guided:data.guided===true,
+    controlSize:data.controlSize===0||data.controlSize===2?data.controlSize:1,
+    graphics:data.graphics==='low'||data.graphics==='high'?data.graphics:'auto'
   }
 }
 

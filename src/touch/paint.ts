@@ -6,7 +6,7 @@ export const glass = 'rgba(7,29,57,.84)'
 export const tau = Math.PI * 2
 type Color = string | CanvasGradient
 type Align = 'center' | 'left' | 'right'
-export type Icon = 'back' | 'next' | 'close' | 'sound' | 'muted' | 'play' | 'pause' | 'settings' |
+export type Icon = 'back' | 'next' | 'close' | 'sound' | 'muted' | 'play' | 'pause' | 'settings' | 'edit' |
   'help' | 'single' | 'double' | 'sun' | 'sunset' | 'moon' | 'home' | 'restart' | 'check' |
   'auto' | 'smash' | 'drop' | 'clear' | 'dash' | 'feather' | 'trophy'
 
@@ -42,12 +42,17 @@ export class Paint {
     if (fill) { c.closePath(); c.fillStyle = fill; c.fill() }
     if (stroke) { c.strokeStyle = stroke; c.lineWidth = line; c.stroke() }
   }
-  text(str: string | number, x: number, y: number, size: number, color = white, align: Align = 'center', heavy = true) {
+  text(str: string | number, x: number, y: number, size: number, color = white, align: Align = 'center', heavy = true, maxWidth?: number) {
     const c = this.c
     c.font = (heavy ? 'bold ' : '') + size + 'px sans-serif'
     c.fillStyle = color
     c.textAlign = align; c.textBaseline = 'middle'
-    c.fillText(String(str), x, y)
+    // Leave suffixes visible even when native canvases ignore fillText's maxWidth.
+    const width = maxWidth && c.measureText(String(str)).width
+    if (maxWidth && width && width>maxWidth) {
+      c.save(); c.translate(x,y); c.scale(maxWidth/width,1)
+      c.fillText(String(str),0,0); c.restore()
+    } else c.fillText(String(str), x, y)
   }
   icon(which: Icon, x: number, y: number, size: number, col = white) {
     const c = this.c
@@ -62,6 +67,9 @@ export class Paint {
         if (which === 'back') c.scale(-1, 1)
         stroke([-3, -6, 3, 0, -3, 6], 2.6); break
       case 'close': stroke([-6,-6,6,6]); stroke([6,-6,-6,6]); break
+      case 'edit':
+        stroke([-8,8,-7,3,4,-8,8,-4,-3,7,-8,8],1.9)
+        stroke([1,-5,5,-1],1.9); stroke([1,8,8,8],1.9); break
       case 'pause':
         this.rect(-6.6,-7.5,4.5,15,1.3,col); this.rect(2.1,-7.5,4.5,15,1.3,col); break
       case 'play': fill([-6,-9,9,0,-6,9]); break

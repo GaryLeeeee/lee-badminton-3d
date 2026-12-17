@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { touchBundle } from './touch-bundle.mjs'
+import { Resvg } from '@resvg/resvg-js'
 
 const config = 'wechat/project.config.json'
 const appid = process.env.WECHAT_APPID?.trim()
@@ -23,6 +24,8 @@ if (!existing || appid || project.appid === 'touristappid') {
   writeFileSync(config, JSON.stringify(project, null, 2) + '\n')
 }
 writeFileSync('wechat/game/game.js', js)
+const share=new Resvg(readFileSync('wechat/share.svg'),{font:{loadSystemFonts:false}})
+writeFileSync('wechat/game/share.png',share.render().asPng())
 console.log('微信小游戏已构建，使用微信开发者工具导入 wechat/。入口文件 ' + Math.round(Buffer.byteLength(js) / 1024) + ' KiB')
 if (!project.appid) console.log('本机尚未绑定 AppID。导入时请选择有开发权限的小游戏 AppID。')
 console.log(env ? '已配置微信云托管好友房。' : '未配置云托管，单机可玩。本机联机预览请用 npm run dev:online。')
