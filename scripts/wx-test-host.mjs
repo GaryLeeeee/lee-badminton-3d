@@ -3,7 +3,7 @@ export async function bootWx(p,bundle,beforeBoot) {
   await p.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#132649}canvas{width:100vw;height:100vh;display:block}</style><canvas></canvas>')
   await p.evaluate(() => {
     const calls = {}, data = {}, problems = [], shares=[], haptics=[]
-    let visible = true, clock = 1000, frame, position = {}, labels = [], touches = new Map()
+    let visible = true, clock = Date.now(), frame, position = {}, labels = [], touches = new Map()
     const screen = {
       windowWidth:844,windowHeight:390,pixelRatio:2.5,
       safeArea:{left:47,right:797,top:0,bottom:369}

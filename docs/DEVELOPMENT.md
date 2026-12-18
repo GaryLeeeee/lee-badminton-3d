@@ -40,7 +40,8 @@ npm run serve -- --port=4789 --no-discovery
 | 要验证的内容 | 在仓库根目录执行 | 前提与结果 |
 | --- | --- | --- |
 | 类型与逻辑 | `npm run typecheck`，再执行 `npm test` | 覆盖球路、界线、计分、双打轮转、机器人、房间权限与重连。 |
-| 小游戏和好友房 | `npm run test:wechat`、`npm run test:online` | Chrome 模拟微信接口，验证邀请、断网、重启、倒数、触控和图形恢复。 |
+| 小游戏和好友房 | `npm run test:wechat`、`npm run test:online` | Chrome 模拟微信接口，验证邀请、断网、倒数、触控、图形恢复、两张榜单与删除。 |
+| 战绩存储 | `npm run test:mysql` | 需要本机 MySQL 8 的 `mysqld`，可用 `MYSQLD` 指定路径。使用独立临时目录、Unix 套接字和受限运行账号，关闭 TCP，结束时销毁。 |
 | 真实保位时长 | `LONG_RECONNECT=1 npm test` | 额外运行约 2 分钟，覆盖 21 秒恢复、45 秒代打、51 秒回位和 121 秒超时。 |
 | 浏览器交互 | `npm run test:browser` | 需要本机 Google Chrome 和可用的局域网 IPv4。覆盖本地比赛、同屏键盘、两端及四端同步。 |
 | 局域网发现 | `npm run test:lan` | 启动两个独立服务，验证 UDP 广播、入房和发球。需要允许广播的本地网络。 |

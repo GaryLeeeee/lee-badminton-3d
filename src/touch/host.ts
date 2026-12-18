@@ -1,4 +1,5 @@
 import type { Connector, RecoveryStore } from '../online/client'
+import type { WinTotals } from '../game/records'
 
 // Coordinates are logical pixels. Only the adapter knows how its host
 // allocates canvases, dispatches contacts or persists an object.
@@ -24,10 +25,19 @@ export type GameEvents = {
   invite:(query?:LaunchQuery)=>void
   card:()=>ShareCard
 }
+// The host owns the social graph. Only a renderable surface crosses this boundary.
+export interface SocialBoard {
+  authorize(settings:boolean):Promise<boolean>
+  sync(totals?:WinTotals):Promise<void>
+  show():HTMLCanvasElement
+  page(delta:number):void
+  hide():void
+}
 export interface TouchHost {
   rooms?: Connector
+  social?: SocialBoard
   // undefined cancels the edit. An empty value restores an automatic alias.
-  editNickname?:(current:string)=>Promise<string|undefined>
+  editNickname?:(current:string,title?:string)=>Promise<string|undefined>
   vibrate?:(strength:'light'|'medium')=>void
   recovery?:RecoveryStore
   share?:(card:ShareCard)=>void

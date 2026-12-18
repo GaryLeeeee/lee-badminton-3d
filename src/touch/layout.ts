@@ -1,9 +1,10 @@
 import { clamp, type Shot } from '../game/model'
 import type { Contact, Screen } from './host'
 import type { Preferences } from './preferences'
+import type { BookAction } from './book'
 
 export type Control = Shot | 'dash' | 'stick'
-export type Action = Control | 'play' | 'home' | 'pause' | 'resume' | 'help' | 'settings' |
+export type Action = Control | BookAction | 'records' | 'play' | 'home' | 'pause' | 'resume' | 'help' | 'settings' |
   'controls' | 'right-hand' | 'left-hand' | 'haptics' | 'guide-done' | 'guide-again' |
   'graphics-auto' | 'graphics-low' | 'graphics-high' | `size-${0|1|2}` |
   'back' | 'quit' | 'singles' | 'doubles' | 'sound' | 'realHits' | 'assist' | 'cues' | 'camera' |

@@ -1,5 +1,5 @@
 import type { TouchGame } from './game'
-import type { Action, Layout, Target } from './layout'
+import type { Action, Layout, Target, Rect } from './layout'
 
 export const ink = '#0a213e', lime = '#d3ff42', white = '#ffffff', ice = '#b5d7f2'
 export const glass = 'rgba(7,29,57,.84)'
@@ -12,6 +12,7 @@ export type Icon = 'back' | 'next' | 'close' | 'sound' | 'muted' | 'play' | 'pau
 
 export class Paint {
   targets: Target[] = []
+  social?:Rect & {canvas:HTMLCanvasElement}
   constructor(readonly c: CanvasRenderingContext2D, readonly g: TouchGame, readonly l: Layout) {}
   target(action: Action, x: number, y: number, w: number, h: number, circle = false) {
     this.targets.push({action, x, y, w, h, circle})

@@ -8,6 +8,7 @@ import { TouchGame } from './game'
 import { MobileQuality } from './quality'
 import { Paint, ink, lime } from './paint'
 import { home, settings, controls, tutorial, pauseMenu, confirmExit, results } from './menus'
+import { records } from './records'
 import { playing } from './hud'
 import { friends, lobby, waiting, confirmInvite } from './rooms'
 
@@ -18,6 +19,7 @@ class Overlay {
   private camera = new T.OrthographicCamera(-1,1,1,-1,0,2)
   private scene = new T.Scene()
   private quad: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>
+  private social?:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>
   private revision = -1
   private last = 0
   targets: Target[] = []
@@ -41,6 +43,30 @@ class Overlay {
     this.revision = -1
     this.targets = []
   }
+  private socialSurface(surface:Paint['social'],l:Layout){
+    if(!surface){
+      if(this.social){
+        this.scene.remove(this.social)
+        this.social.material.map?.dispose()
+        this.social.material.dispose()
+        this.social=undefined
+      }
+      return
+    }
+    const {canvas,x,y,w,h}=surface
+    if(!this.social||this.social.material.map?.image!==canvas){
+      this.socialSurface(undefined,l)
+      const map=new T.CanvasTexture(canvas)
+      map.generateMipmaps=false;map.minFilter=T.LinearFilter;map.colorSpace=T.SRGBColorSpace
+      this.social=new T.Mesh(this.quad.geometry,new T.MeshBasicMaterial({map,transparent:true,
+        depthTest:false,depthWrite:false,toneMapped:false}))
+      this.social.renderOrder=1
+      this.scene.add(this.social)
+    }
+    const f=l.full
+    this.social.scale.set(w/f.w,h/f.h,1)
+    this.social.position.set((x+w/2-f.x)*2/f.w-1,1-(y+h/2-f.y)*2/f.h,0)
+  }
   draw(stage: Stage, g: TouchGame, layout: Layout, now: number) {
     if (this.revision !== g.revision || (g.page === 'playing' && now - this.last >= 30)) {
       this.last = now; this.revision = g.revision
@@ -59,6 +85,7 @@ class Overlay {
       else if (g.waiting) waiting(p)
       else switch (g.page) {
         case 'home': home(p); break
+        case 'records': records(p); break
         case 'friends': friends(p); break
         case 'lobby': lobby(p); break
         case 'settings': settings(p); break
@@ -70,15 +97,18 @@ class Overlay {
         case 'result': results(p,g.state!); break
       }
       c.restore()
+      this.socialSurface(p.social,layout)
       this.targets = p.targets
       this.texture.needsUpdate = true
     }
     const renderer=stage.renderer
+    if(this.social)this.social.material.map!.needsUpdate=true
     renderer.autoClear = false
     renderer.render(this.scene,this.camera)
     renderer.autoClear = true
   }
   dispose() {
+    this.social?.material.map?.dispose();this.social?.material.dispose()
     this.quad.material.dispose(); this.quad.geometry.dispose(); this.texture.dispose()
   }
 }
@@ -146,12 +176,15 @@ export function mountTouch(host: TouchHost) {
     if(lost)return
     const now = Date.now()
     game.net.tick(now)
+    game.book.tick(now)
     if(video.quality!==quality.level){
       video.quality=quality.level;video.fx=quality.level!==0
       stage.resize();overlay.resize(layout,quality.level===0);previousRevision=-1
     }
     const playing=game.page==='playing' && !game.waiting && !game.invitation && !layout.portrait
-    const moving = game.page === 'home' || playing
+    // The open-data domain draws asynchronously and cannot notify the game.
+    const showingBoard=game.page==='records'&&game.book.social.canvas&&game.book.social.state==='showing'
+    const moving = game.page === 'home' || playing || showingBoard&&now-last>=120
     const dirty = game.revision !== previousRevision
     if (!dirty && (!moving || (game.page === 'home' && now-last<32))) return
     const dt = last ? Math.min(.12,Math.max(0,(now-last)/1000)) : 0
@@ -235,6 +268,6 @@ export function mountTouch(host: TouchHost) {
   return () => {
     display.removeEventListener('webglcontextlost',contextLost)
     display.removeEventListener('webglcontextrestored',contextRestored)
-    running=false; game.net.leave(); host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
+    running=false; game.book.close(); game.net.leave(); host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
   }
 }

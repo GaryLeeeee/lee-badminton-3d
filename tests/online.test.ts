@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { startOnline } from '../src/server/online'
+import { MemoryRecords, type RecordStore } from '../src/server/records'
 import { TouchGame } from '../src/touch/game'
 import { Layout, type Control } from '../src/touch/layout'
 import { emptyInput } from '../src/game/model'
@@ -69,8 +70,9 @@ test('cloud entry requires the configured app and WeChat identity, LAN and previ
   assert.equal((await fetch(base+'/')).status,404)
   const health=await fetch(base+'/healthz')
   assert.equal(await health.text(),'ok')
-  assert.equal(health.headers.get('x-badminton-version'),'0.3.0')
+  assert.equal(health.headers.get('x-badminton-version'),'0.4.0')
   assert.equal(health.headers.get('x-badminton-features'),'nicknames')
+  assert.equal(health.headers.get('x-badminton-records'),'off')
   assert.equal(await (await fetch('http://127.0.0.1:'+preview.port)).text(),'preview')
   await denied(cloud.port,{})
   await denied(cloud.port,{headers:{'x-wx-appid':appId}})
@@ -334,7 +336,7 @@ function memory(){
   let current:unknown
   return {read:()=>current,write:(v?:unknown)=>{current=v}}
 }
-async function pair(t:import('node:test').TestContext,options:{grace?:number;standInMs?:number}={}) {
+async function pair(t:import('node:test').TestContext,options:{grace?:number;standInMs?:number;records?:RecordStore}={}) {
   const server=await startOnline({port:0,loopback:true,appId,...options})
   t.after(()=>server.close())
   const stored=memory()
@@ -350,6 +352,109 @@ async function pair(t:import('node:test').TestContext,options:{grace?:number;sta
   await until('both playing',()=>a.game.page==='playing'&&b.game.page==='playing')
   return {server,stored,a,b,code,table:server.hub.tables.get(code)!}
 }
+
+function finalPoint({table}:Awaited<ReturnType<typeof pair>>){
+  const match=table.game!
+  Object.assign(match.s,{phase:'point',timer:1.67,hits:2,winner:0,score:[match.rules.target,0]})
+}
+
+test('records wait for an in-flight authoritative write without blocking the room or leaking sharing choices',async t=>{
+  const records=new MemoryRecords()
+  const store=records.settle.bind(records)
+  let release!:()=>void, calls=0
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  records.settle=async match=>{calls++;await gate;return store(match)}
+  const server=await startOnline({port:0,loopback:true,appId,records})
+  t.after(()=>{release();return server.close()})
+  const a=mobile(server.port,'scorer',undefined,'一号'),b=mobile(server.port,'guest')
+  a.game.act('back');a.game.act('records')
+  await until('profile available',()=>!!a.game.book.data)
+  a.game.act('publish')
+  await until('consent recorded',()=>!!a.game.book.data?.profile)
+  a.game.act('back');a.game.act('friends');a.game.act('create')
+  await until('room created',()=>!!a.net.room)
+  const code=a.net.room!.code
+  b.join(code)
+  await until('guest arrived',()=>!!b.net.room)
+  b.game.act('ready')
+  await until('both ready',()=>canStart(a.net.room!))
+  a.game.act('begin')
+  await until('playing',()=>a.game.page==='playing')
+  assert.equal(a.net.recordMode,'memory')
+  a.net.send({type:'book',command:{op:'delete'}})
+  await until('room socket denied',()=>a.net.notice.includes('战绩请求'))
+  const table=server.hub.tables.get(code)!
+  Object.assign(table.game!.s,{phase:'point',timer:1.67,hits:2,winner:0,score:[11,2]})
+  await until('results not blocked',()=>a.net.room?.status==='ended'&&b.game.page==='result')
+  assert.equal(a.net.settlement,'pending')
+  a.game.act('records')
+  await delay(80)
+  assert.equal(a.game.book.busy,true)
+  release()
+  await until('personal result',()=>a.game.book.history.length===1&&a.net.settlement==='saved'&&b.net.settlement==='disabled')
+  assert.equal(calls,1)
+  assert.equal(a.game.book.history[0].mine,11)
+  assert.deepEqual(a.game.book.history[0].opponents,[-1])
+  assert.equal(b.messages.some(m=>m.type==='book'),false)
+  const data=JSON.stringify(a.game.book.data)
+  assert.ok(!data.includes('fake-player')&&!/[a-f0-9]{32}/.test(data))
+  a.game.act('back')
+  a.game.hide()
+  await until('offline on result screen',()=>b.net.room?.waiting.length===1)
+  a.net.show()
+  await until('receipt after reconnect',()=>a.messages.filter(m=>m.type==='settled'&&m.status==='saved').length===2)
+  assert.equal(calls,1)
+  a.game.act('again')
+  await until('lobby',()=>b.game.page==='lobby')
+  assert.equal(a.net.settlement,undefined)
+  assert.equal(b.net.settlement,undefined)
+})
+
+test('aborted games and bot substitutions never settle, outages leave the lobby usable',async t=>{
+  const records=new MemoryRecords()
+  let calls=0
+  records.settle=async()=>{calls++;throw Error('private error')}
+  const match=await pair(t,{records})
+  finalPoint(match)
+  await until('outage',()=>match.a.net.settlement==='failed')
+  assert.equal(calls,1)
+  assert.ok(!JSON.stringify(match.a.messages).includes('private error'))
+  match.a.game.act('again')
+  await until('lobby',()=>match.b.game.page==='lobby')
+  const other=await pair(t,{records:new MemoryRecords()})
+  other.b.game.act('home')
+  await until('substitute',()=>other.table.game!.s.players[1].bot!==0)
+  finalPoint(other)
+  await until('non-counting game',()=>other.a.net.settlement==='interrupted')
+  const reset=await pair(t,{records:new MemoryRecords()})
+  reset.a.net.send({type:'reset'})
+  await until('early reset',()=>reset.a.game.page==='lobby')
+  assert.equal(reset.table.capture,undefined)
+  assert.equal(reset.a.net.settlement,undefined)
+})
+
+test('an older or unreachable record service cannot interrupt practice or accept stale commands',async t=>{
+  const server=await startOnline({port:0,loopback:true,appId})
+  t.after(()=>server.close())
+  const {game}=mobile(server.port,'old')
+  game.act('back');game.act('records')
+  await until('no capability',()=>!!game.book.error)
+  assert.match(game.book.error,/暂未开启/)
+  game.act('practice')
+  assert.ok(game.book.local)
+  game.act('back');game.act('play')
+  assert.ok(game.match)
+  let events!:Parameters<Connector['connect']>[0]
+  let writes=0
+  const stale=new TouchGame({...blank,rooms:{connect(c){events=c;return {send:()=>writes++,close(){}}}}})
+  stale.act('records')
+  stale.book.tick(Date.now()+15000)
+  assert.match(stale.book.error,/超时/)
+  stale.act('back')
+  events.message(JSON.stringify({type:'hello',online:true,v:1,records:'memory'}))
+  assert.equal(writes,0)
+  assert.equal(stale.page,'home')
+})
 
 test('a temporary substitute gives control back, including the actual simulation, with no stray dash or shot',async t=>{
   const {a,b,table}=await pair(t,{grace:250,standInMs:6500})

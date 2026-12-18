@@ -12,11 +12,12 @@
     "build:cloud": "node scripts/build-online.mjs",
     "dev:online": "npm run build:touch && node scripts/build-online.mjs --preview && node dist/preview.cjs",
     "test:wechat": "npm run build:wechat && npm run build:touch && node scripts/test-wechat.mjs",
-    "test:online": "npm run build:cloud && npm run build:touch && node scripts/build-online.mjs --preview && node scripts/test-online.mjs",
+    "test:online": "npm run build:cloud && npm run build:touch && npm run build:wechat && node scripts/build-online.mjs --preview && node scripts/test-online.mjs",
     "start": "node dist/server.cjs --open",
     "serve": "node dist/server.cjs",
     "dev": "npm run build && npm run start",
     "test": "node scripts/test.mjs",
+    "test:mysql": "node scripts/test-mysql.mjs",
     "test:browser": "npm run build && node scripts/browser.mjs local && node scripts/browser.mjs keyboard && node scripts/browser.mjs multi && node scripts/browser.mjs four",
     "test:lan": "npm run build && node scripts/lancheck.mjs",
     "package": "npm run build && sh scripts/runtimes.sh && node scripts/package.mjs"
@@ -26,6 +27,7 @@
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/rajdhani": "^5.3.1",
     "lucide": "^1.91.0",
+    "mysql2": "^3.27.0",
     "three": "^0.180.0",
     "ws": "^8.23.2"
   },

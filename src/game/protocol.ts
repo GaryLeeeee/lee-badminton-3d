@@ -1,8 +1,9 @@
 import type { Input, Rules, Seat, Skill, State } from './model'
 import type { PackedState } from './frames'
+import type { RecordCommand, RecordData, RecordMode, RecordStatus, WinTotals } from './records'
 
 export const PORT=3789, DISCOVERY_PORT=43789
-export const FRIEND_VERSION='0.3.0'
+export const FRIEND_VERSION='0.4.0'
 export const FRIEND_GRACE_MS=45_000, STAND_IN_MS=75_000
 export const FRIEND_WINDOW_MS=FRIEND_GRACE_MS+STAND_IN_MS
 export type RoomStage='lobby'|'playing'|'ended'
@@ -13,7 +14,9 @@ export type Room = {
 }
 export type RoomCard = { code:string; title:string; occupied:number; cap:2|4; target:number; address:string }
 export type ServerMessage =
-  | {type:'hello'; addresses:string[]; local:boolean; v:1; online?:true}
+  | {type:'hello'; addresses:string[]; local:boolean; v:1; online?:true; records?:RecordMode}
+  | {type:'book'; data:RecordData}
+  | {type:'settled'; round:number; status:RecordStatus; share?:WinTotals}
   | {type:'list'; rooms:RoomCard[]}
   | {type:'welcome'; id:string; token:string; room:Room}
   | {type:'room'; room:Room}
@@ -23,6 +26,7 @@ export type ServerMessage =
   | {type:'left'; text:string}
   | {type:'pong'; sent:number}
 export type Request =
+  | {type:'book'; command:RecordCommand}
   | {type:'browse'}
   | {type:'ping'; sent:number}
   | {type:'create'; name:string; rules:Rules; compact?:1}

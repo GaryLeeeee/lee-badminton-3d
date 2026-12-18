@@ -3,6 +3,20 @@ import { nicknameHint } from '../game/nickname'
 import type { GameEvents, TouchHost, TouchPhase } from './host'
 
 const screen = document.querySelector('canvas')!
+// Give each local preview tab a separate test identity. Cloud servers reject
+// all query strings and only accept the trusted gateway's identity.
+let previewId=''
+function previewPath() {
+  if(previewId)return '/play?preview='+previewId
+  try {
+    previewId=sessionStorage.getItem('feather-preview')||''
+    if(!/^[a-f0-9]{32}$/.test(previewId)){
+      previewId=crypto.randomUUID().replace(/-/g,'')
+      sessionStorage.setItem('feather-preview',previewId)
+    }
+  } catch { return '/play' }
+  return '/play?preview='+previewId
+}
 function listen(events: GameEvents) {
   const handler = (kind: TouchPhase) => (e: PointerEvent) => {
     if (kind === 'start') screen.setPointerCapture(e.pointerId)
@@ -27,11 +41,11 @@ function listen(events: GameEvents) {
   }
 }
 const host: TouchHost = {
-  editNickname:async current=>window.prompt('好友房昵称 · 同房可见\n'+nicknameHint,current)??undefined,
+  editNickname:async (current,title='好友房昵称 · 同房可见')=>window.prompt(title+'\n'+nicknameHint,current)??undefined,
   // Only the loopback preview serves the touch client with a room endpoint.
   rooms: location.protocol==='http:' && location.hostname==='127.0.0.1' ? {
     connect(events) {
-      const socket = new WebSocket('ws://'+location.host+'/play')
+      const socket = new WebSocket('ws://'+location.host+previewPath())
       socket.onmessage = e => events.message(e.data)
       socket.onclose = socket.onerror = events.closed
       return {send:data=>socket.send(data), close:()=>socket.close()}

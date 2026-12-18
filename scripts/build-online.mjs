@@ -1,23 +1,32 @@
 import { build } from 'esbuild'
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 const preview = process.argv.includes('--preview')
 const out = 'dist/cloudrun'
-const files = ['Dockerfile','server.cjs','LICENSE-ws.txt']
+const files = ['Dockerfile','server.cjs','LICENSES.txt','schema.sql']
 if (!preview) mkdirSync(out, {recursive:true})
-await build({
+const buildResult=await build({
   entryPoints:[preview ? 'src/server/preview.ts' : 'src/server/cloud.ts'],
   platform:'node', format:'cjs', target:'node22', bundle:true,
   outfile:preview ? 'dist/preview.cjs' : out + '/server.cjs',
-  external:['bufferutil','utf-8-validate'], legalComments:'none'
+  external:['bufferutil','utf-8-validate'], legalComments:'none',metafile:true
 })
 if (!preview) {
   copyFileSync('cloudrun/Dockerfile',out+'/Dockerfile')
-  copyFileSync('node_modules/ws/LICENSE',out+'/LICENSE-ws.txt')
+  copyFileSync('cloudrun/schema.sql',out+'/schema.sql')
+  const modules=new Set(Object.keys(buildResult.metafile.inputs).map(file=>
+    file.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean))
+  const notices=[...modules].sort().map(name=>{
+    const base='node_modules/'+name
+    const license=readdirSync(base).find(file=>/^licen[cs]e(\.(md|txt))?$/i.test(file))
+    if(!license)throw Error('License missing for '+name)
+    return name+'\n'+readFileSync(base+'/'+license,'utf8')
+  })
+  writeFileSync(out+'/LICENSES.txt',notices.join('\n\n'))
   const archive='badminton-cloudrun.zip'
   rmSync('dist/'+archive,{force:true})
-  // Only include the runtime and its license. Do not archive a workspace or local settings.
+  // Only ship the runtime, schema and licenses. Never include local settings.
   if (process.platform === 'win32') {
     execFileSync('powershell.exe', ['-NoProfile','-Command',
       'Compress-Archive -Path '+files.join(',')+' -DestinationPath ../'+archive], {cwd:out})

@@ -10,7 +10,7 @@ export async function touchBundle(entry, inject = [], define = {}) {
   })
   const source = Object.keys(result.metafile.inputs)
   const invalid = source.filter(p => p !== 'src/client/audio.ts' &&
-    /^(src\/(server|client)\/|node_modules\/(ws|playwright-core)\/)/.test(p))
+    /^(src\/(server|client)\/|node_modules\/(ws|mysql2|playwright-core)\/)/.test(p))
   if (invalid.length) throw new Error('Unexpected desktop dependency: ' + invalid.join(', '))
   return result.outputFiles[0].text
 }

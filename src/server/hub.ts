@@ -6,20 +6,24 @@ import { asInput, asRules, botNames, makeBot, STEP, userName, type Seat, type Sk
 import { nickname, nicknameHint } from '../game/nickname'
 import { canStart, friendCodePattern, FRIEND_GRACE_MS, STAND_IN_MS, type Request, type Room, type RoomCard, type ServerMessage } from '../game/protocol'
 import { Discovery, adapters } from './discovery'
+import { finishMatch, validCommand, type RecordStore, type RoundCapture, type Settlement } from './records'
+import type { RecordStatus } from '../game/records'
 
 type Client = {
   ws:WebSocket; local:boolean; id:string; token:string; match?:Table; browsing:boolean
   live:boolean; budget:number; since:number; lastInput:number; principal?:string; lastActivity:number; compact?:boolean
-  renamedAt?:number
+  renamedAt?:number; reading?:boolean
 }
 type StandIn = { at:number; seat:Seat; token:string; principal?:string; until:number }
 type Table = {
   room:Room; people:Map<string,Client>; game?:Match; missing:Map<string,number>; frame:number; remain:number
   standIns:Map<string,StandIn>; resumeAt?:number; clockAt?:number
+  capture?:RoundCapture
+  receipts?:Map<string,RecordStatus>
 }
 type HubOptions = { grace?:number; standInMs?:number } & (
   | {mode:'lan';port:number;discovery:boolean}
-  | {mode:'friends'}
+  | {mode:'friends'; records?:RecordStore}
 )
 const makeId = (n=8)=>randomBytes(n).toString('hex')
 const ALPHABET='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -55,6 +59,9 @@ export class Hub {
   readonly tables=new Map<string,Table>()
   private lan?:Discovery
   private attempts=new Map<string,{since:number; count:number}>()
+  private readonly records?:RecordStore
+  private readonly jobs=new Set<Promise<void>>()
+  private readonly writes=new Map<string,Promise<void>>()
   private last=performance.now()
   private lastClean=0
   private lastPing=0
@@ -66,6 +73,7 @@ export class Hub {
   private readonly port:number
   constructor(options:HubOptions) {
     this.online=options.mode==='friends'
+    if(options.mode==='friends')this.records=options.records
     this.grace=options.grace??(this.online?FRIEND_GRACE_MS:18000)
     this.standInMs=this.online?(options.standInMs??STAND_IN_MS):0
     this.lobbyGrace=options.grace??(this.online?120000:this.grace)
@@ -98,7 +106,7 @@ export class Hub {
       this.freeze(m)
       this.update(m);this.sync(m)
     })
-    if(this.online)send(c,{type:'hello',local:false,v:1,online:true,addresses:[]})
+    if(this.online)send(c,{type:'hello',local:false,v:1,online:true,addresses:[],records:this.records?.mode})
     else send(c,{type:'hello',local,v:1,addresses:adapters().map(a=>a.ip+':'+this.port)})
   }
   private cards():RoomCard[]{
@@ -165,6 +173,8 @@ export class Hub {
     this.refresh(m)
     send(c,{type:'welcome',id:c.id,token:c.token,room:m.room})
     this.update(m);this.sync(m)
+    const status=m.receipts?.get(c.id)
+    if(status&&m.room.status==='ended')send(c,{type:'settled',round:m.room.round,status})
   }
   private create(c:Client,name:string,rules:Rules){
     if(!this.online&&!c.local)return reject(c,'请在运行游戏的房主电脑上创建房间')
@@ -241,6 +251,7 @@ export class Hub {
     const m=c.match
     if(!m)return
     const at=seatOf(c), room=m.room
+    if(room.status==='playing' && m.capture)m.capture.interrupted=true
     m.people.delete(c.id);m.missing.delete(c.id);c.match=undefined
     c.token=makeId(24)
     send(c,{type:'left',text:message})
@@ -275,9 +286,57 @@ export class Hub {
     }
     r.rules=rules;this.resetReady(r);this.update(m)
   }
+  private track(task:Promise<void>){
+    this.jobs.add(task)
+    void task.then(()=>this.jobs.delete(task),()=>this.jobs.delete(task))
+  }
+  async drain(){await Promise.allSettled([...this.jobs])}
+  private async book(c:Client,input:unknown){
+    const key=c.principal, command=validCommand(input)
+    if(!this.records||!key||c.match||!command)return reject(c,'无法处理这次战绩请求')
+    const bucket='book:'+key, quota=this.attempts.get(bucket)
+    if(!quota||Date.now()-quota.since>=60000)this.attempts.set(bucket,{since:Date.now(),count:1})
+    else if(++quota.count>45)return reject(c,'操作太频繁，请稍后再试')
+    if(c.reading)return
+    c.reading=true
+    try{
+      // A player can leave a finished room and open their book immediately.
+      await this.writes.get(key)
+      const data=await this.records.request(key,command)
+      send(c,{type:'book',data})
+    }catch{
+      reject(c,'战绩服务暂不可用，请稍后重试')
+    }finally{c.reading=false}
+  }
+  private settle(m:Table){
+    const store=this.records,capture=m.capture
+    m.capture=undefined
+    if(!store||!capture||!m.game)return
+    const round=m.room.round
+    const notify=(fallback:RecordStatus,saved?:Settlement)=>{
+      if(m.room.round!==round||m.room.status!=='ended')return
+      m.receipts=new Map()
+      for(const peer of m.people.values()){
+        const status=peer.principal&&saved?.has(peer.principal)?'saved':fallback
+        m.receipts.set(peer.id,status)
+        const share=peer.principal?saved?.get(peer.principal):undefined
+        send(peer,{type:'settled',round,status,share})
+      }
+    }
+    const record=finishMatch(m.game,capture)
+    if(typeof record==='string')return notify(record)
+    // Only the authoritative simulation can submit a result. Never block
+    // the simulation loop on storage, nor keep a mutable room as the record.
+    const task=store.settle(record).then(saved=>notify('disabled',saved)).catch(()=>notify('failed'))
+    for(const {key} of record.players)this.writes.set(key,task)
+    this.track(task.finally(()=>{
+      for(const {key} of record.players)if(this.writes.get(key)===task)this.writes.delete(key)
+    }))
+  }
   private handle(c:Client,msg:Request) {
     if(msg.type==='ping') {if(Number.isFinite(msg.sent))send(c,{type:'pong',sent:msg.sent});return}
     c.lastActivity=Date.now()
+    if(msg.type==='book'){this.track(this.book(c,msg.command));return}
     if(!c.match){
       if(msg.type==='browse') {
         if(this.online)return reject(c,'好友房仅支持房间码加入')
@@ -337,7 +396,7 @@ export class Hub {
       this.update(m,false);return
     }
     if(msg.type==='reset' && host && room.status!=='lobby'){
-      m.game=undefined;room.status='lobby';room.paused=false
+      m.game=undefined;m.capture=undefined;m.receipts=undefined;room.status='lobby';room.paused=false
       m.resumeAt=room.epoch=undefined;m.standIns.clear()
       this.resetReady(room);this.update(m);return
     }
@@ -379,6 +438,7 @@ export class Hub {
     if(msg.type==='start') {
       if(!canStart(room))return reject(c,'请补齐双方阵容，并等待玩家准备')
       m.game=new Match(room.rules,room.seats as Seat[],true)
+      if(this.records)m.capture={id:makeId(16),started:Date.now(),keys:room.seats.map(s=>s?m.people.get(s.id)?.principal:undefined)}
       m.frame=m.remain=0;room.status='playing';room.paused=false;room.round++
       this.update(m);this.sync(m)
     }
@@ -405,7 +465,7 @@ export class Hub {
         if(g.s.phase==='end')break
       }
       if(publish)this.sync(m)
-      if(g.s.phase==='end'){m.room.status='ended';m.standIns.clear();this.update(m)}
+      if(g.s.phase==='end'){m.room.status='ended';m.standIns.clear();this.update(m);this.settle(m)}
     }
     if(now-this.lastClean>360){
       this.lastClean=now

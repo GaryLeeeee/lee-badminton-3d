@@ -16,6 +16,12 @@ export const isOver = (score: [number, number], target: number) => {
   const best = Math.max(...score)
   return best >= target && (Math.abs(score[0]-score[1]) >= 2 || best >= (target === 21 ? 30 : target+4))
 }
+export function isFinalScore(score:[number,number],target:number){
+  if(score[0]===score[1] || !score.every(n=>Number.isSafeInteger(n)&&n>=0) || !isOver(score,target))return false
+  const previous:[number,number]=[...score]
+  previous[score[0]>score[1]?0:1]--
+  return !isOver(previous,target)
+}
 export function canReach(p: Player, ball: {x:number;y:number;z:number}, boost = false) {
   const dx = ball.x - p.x, dz = (ball.z - p.z) * sideOf(p.i)
   const jump = boost || p.dash > 0
@@ -27,6 +33,9 @@ export function canReach(p: Player, ball: {x:number;y:number;z:number}, boost = 
 export class Match {
   s: State
   controls: Drive[]
+  // Individual records stay on the authority. Team counters in the wire
+  // snapshots include the partner's shots and cannot stand in for these.
+  readonly performance:{hits:number;smashes:number;speed:number}[]
   private seed: number
   constructor(readonly rules: Rules, seats: Seat[], timed = false, seed = (Math.random()*0xffffffff)>>>0) {
     this.seed = seed || 123
@@ -36,6 +45,7 @@ export class Match {
       hits:0,combo:0,best:0,speed:0,topSpeed:[0,0],smashes:[0,0],elapsed:0,chase:-1,limit:timed?20:0,
     }
     this.controls = this.s.players.map(ctrl)
+    this.performance = this.s.players.map(()=>({hits:0,smashes:0,speed:0}))
     this.setup()
   }
   private rand() {
@@ -241,6 +251,12 @@ export class Match {
     s.speed = Math.round(3.6 * Math.hypot(v.x,v.y,v.z))
     s.topSpeed[t] = Math.max(s.topSpeed[t],s.speed)
     if (stroke === 'smash') s.smashes[t]++
+    if (!p.bot) {
+      const stats=this.performance[p.i]
+      stats.hits++
+      stats.speed=Math.max(stats.speed,s.speed)
+      if(stroke==='smash')stats.smashes++
+    }
     p.swing = .37; p.stroke = stroke
     p.reachX = origin.x-p.x; p.reachZ = origin.z-p.z; p.reachY = origin.y
     c.lock = .26; c.buffer = 0; c.request = ''; c.aimX = c.aimZ = 0

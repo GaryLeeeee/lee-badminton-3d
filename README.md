@@ -6,7 +6,9 @@
 
 ![微信接口模拟环境下的触屏双打，左侧摇杆，右侧四种击球按钮](docs/images/touch-doubles.png)
 
-## 微信小游戏 · V0.3.0 邀请、昵称与重连
+## 微信小游戏 · V0.4.0 玩家战绩与双榜
+
+点首页「战绩」可看近 100 场的胜率、连胜、球速、杀球和最长回合。单机练习保存在本机。好友房需自己开启记录，球友榜能查交手和搭档表现，微信好友榜单独授权、单独上榜。[战绩与 MySQL 接入](docs/RECORDS.md)
 
 好友房可分享微信卡片。在「好友对战」页设置昵称，也可以在开赛前点自己的座位改名。对战断线后全场暂停保位 45 秒，重连后一起倒数 3、2、1。超过 45 秒可由机器人临时代打，原玩家在断线后 2 分钟内可回到仍在进行的原局。
 
@@ -37,6 +39,7 @@ npm run build:wechat
 ## 开发与维护
 
 - `npm run typecheck` 和 `npm test` 检查类型、比赛规则、触控与联机逻辑。
+- 安装 MySQL 8 后可运行 `npm run test:mysql`，在独立临时实例验证建表、结算、保留与删除。
 - `npm run test:wechat` 在 Chrome 中模拟微信接口并验证触屏预览。`npm run test:online` 验证好友房和本地部署程序。`npm run test:browser` 验证电脑端操作与多人同步。
 - `npm run build` 生成浏览器资源、本机服务和离线单文件。桌面版支持 Apple 芯片 Mac（macOS 13+）和 Windows x64。
-- 游戏采用 TypeScript、Three.js 和 Node.js。场景、角色与动作由程序生成。击球声采用真实录音和合成音效。依赖许可见 [第三方声明](THIRD_PARTY_NOTICES.txt)。
+- 游戏采用 TypeScript、Three.js 和 Node.js。场景、角色与动作由程序生成。击球声采用真实录音和合成音效。客户端依赖许可见 [第三方声明](THIRD_PARTY_NOTICES.txt)，云托管依赖许可随部署包的 `LICENSES.txt` 分发。

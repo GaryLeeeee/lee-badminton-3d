@@ -2,6 +2,7 @@
 import { mountTouch } from '../../src/touch/app'
 import { nicknameHint } from '../../src/game/nickname'
 import { wechatRooms } from './cloud'
+import { wechatBoard } from './social'
 import type { Contact, GameEvents, Screen, ShareCard, Surface, TouchHost, TouchPhase } from '../../src/touch/host'
 
 const shareOptions=(card:ShareCard)=>({...card,imageUrl:'share.png'})
@@ -91,9 +92,10 @@ function listen(events: GameEvents) {
 const recoveryKey='feather-room-v1'
 const host: TouchHost = {
   rooms: wechatRooms(),
-  editNickname:current=>new Promise((resolve,reject)=>{
+  social: wechatBoard(),
+  editNickname:(current,title='好友房昵称 · 同房可见')=>new Promise((resolve,reject)=>{
     wx.showModal({
-      title:'好友房昵称 · 同房可见',editable:true,content:current,placeholderText:nicknameHint,
+      title,editable:true,content:current,placeholderText:nicknameHint,
       confirmText:'保存',cancelText:'取消',
       success:result=>{
         if(!result.confirm)resolve(undefined)

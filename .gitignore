@@ -13,6 +13,7 @@ build/
 /wechat/game/game.js
 /wechat/game/game.js.map
 /wechat/game/share.png
+/wechat/game/open-data/
 /wechat/project.config.json
 project.private.config.json
 .wechatide/

@@ -26,6 +26,11 @@ export function home(p: Paint) {
   p.text('FEATHER',0,0,15,white,'left');p.text('RUSH',76,0,15,lime,'left')
   c.restore()
   p.round('sound',sound?'sound':'muted',x+width-19,brand,17,'rgba(8,30,62,.46)')
+  const statsX=x+width-120
+  p.target('records',statsX,brand-21,74,42)
+  p.rect(statsX,brand-17,74,34,17,g.isDown('records')?'#24568c':glass,'#5488b4')
+  p.icon('trophy',statsX+18,brand,17,lime)
+  p.text('战绩',statsX+48,brand+1,15)
   // Hand-set, slanted title with two sports stripes.
   c.save(); c.translate(x+width*.5,y+105); c.transform?.(1,0,-.15,1,0,0)
   const font = width*.238
@@ -211,6 +216,12 @@ export function results(p: Paint, s: State) {
   const won=s.winner===team
   const {x,y,w} = p.panel(472,315,'本局结算','FULL TIME')
   const mid=x+w/2, color=won?lime:'#ffbf85'
+  const status={pending:'正在保存',saved:net.recordMode==='memory'?'服务重启后清空':'战绩已保存',
+    unavailable:'云端未开启',disabled:'未开启记录',practice:'人机局不计入',interrupted:'中断局不计入',failed:'保存失败'}
+  const saved=net.settlement==='saved'&&p.g.book.social.warning?'微信榜待同步':status[net.settlement??'unavailable']
+  const note=net.room?saved:p.g.book.practice.persistent?'本机已记录':'仅本次可见'
+  p.text(note,x+331,y+31,13,ice,'right')
+  p.button('records','查看战绩',x+343,y+12,109,36,false,'trophy',14)
   p.icon('trophy',mid-64,y+82,33,color)
   p.text(won?'比赛胜利':'再接再厉',mid+17,y+83,27,color)
   for(const side of [team,away]){

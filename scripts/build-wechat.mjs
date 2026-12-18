@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { touchBundle } from './touch-bundle.mjs'
 import { Resvg } from '@resvg/resvg-js'
+import { build } from 'esbuild'
 
 const config = 'wechat/project.config.json'
 const appid = process.env.WECHAT_APPID?.trim()
@@ -24,6 +25,8 @@ if (!existing || appid || project.appid === 'touristappid') {
   writeFileSync(config, JSON.stringify(project, null, 2) + '\n')
 }
 writeFileSync('wechat/game/game.js', js)
+await build({entryPoints:['wechat/src/open-data.ts'],outfile:'wechat/game/open-data/index.js',
+  bundle:true,format:'iife',platform:'browser',target:'es2019',charset:'utf8',minify:!process.env.DEBUG_BUILD})
 const share=new Resvg(readFileSync('wechat/share.svg'),{font:{loadSystemFonts:false}})
 writeFileSync('wechat/game/share.png',share.render().asPng())
 console.log('微信小游戏已构建，使用微信开发者工具导入 wechat/。入口文件 ' + Math.round(Buffer.byteLength(js) / 1024) + ' KiB')

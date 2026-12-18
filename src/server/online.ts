@@ -3,8 +3,9 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { WebSocketServer } from 'ws'
 import { Hub } from './hub'
 import { FRIEND_VERSION } from '../game/protocol'
+import type { RecordStore } from './records'
 
-type Common = { port: number; grace?: number; standInMs?: number }
+type Common = { port: number; grace?: number; standInMs?: number; records?:RecordStore }
 type Options = Common & (
   | { appId: string; preview?: never; loopback?: boolean }
   | { preview: string; appId?: never }
@@ -15,7 +16,7 @@ type Options = Common & (
 function identify(req: IncomingMessage, appId: string) {
   const id = req.headers['x-wx-openid']
   if (req.headers['x-wx-appid'] !== appId || typeof id !== 'string' || !/^[a-zA-Z0-9_-]{6,128}$/.test(id)) return
-  return createHash('sha256').update(id).digest('hex')
+  return createHash('sha256').update(appId+'\0'+id).digest('hex')
 }
 
 export async function startOnline(options: Options) {
@@ -27,7 +28,8 @@ export async function startOnline(options: Options) {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET' && req.url === '/healthz') {
       res.writeHead(200, {'Content-Type':'text/plain','X-Badminton-Version':FRIEND_VERSION,
-        'X-Badminton-Features':'nicknames'}).end('ok')
+        'X-Badminton-Features':options.records?'nicknames,records':'nicknames',
+        'X-Badminton-Records':options.records?.mode??'off'}).end('ok')
     } else if (demo && req.url === '/' && req.method === 'GET') {
       res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(preview)
     } else {
@@ -41,11 +43,12 @@ export async function startOnline(options: Options) {
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('无法监听对战端口')
-  const hub = new Hub({mode:'friends', grace:options.grace, standInMs:options.standInMs})
+  const hub = new Hub({mode:'friends', grace:options.grace, standInMs:options.standInMs,records:options.records})
   server.on('upgrade', (req, socket, head) => {
     const deny = (status: string) => socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\n\r\n')
-    if (req.method !== 'GET' || req.url !== '/play') return deny('404 Not Found')
-    const principal = demo ? undefined : identify(req, appId)
+    const previewId=demo && req.url?.match(/^\/play\?preview=([a-f0-9]{32})$/)?.[1]
+    if (req.method !== 'GET' || (req.url !== '/play' && !previewId)) return deny('404 Not Found')
+    const principal = demo ? previewId||undefined : identify(req, appId)
     if (demo) {
       const expected = '127.0.0.1:' + address.port
       if (req.headers.host !== expected || req.headers.origin !== 'http://' + expected) return deny('403 Forbidden')
@@ -56,11 +59,14 @@ export async function startOnline(options: Options) {
   })
   return {
     port:address.port, hub,
-    close:() => new Promise<void>(resolve => {
+    close:async() => {
       hub.close()
       sockets.close()
-      server.close(() => resolve())
-      server.closeAllConnections()
-    })
+      await Promise.all([hub.drain(),new Promise<void>(resolve=>{
+        server.close(() => resolve())
+        server.closeAllConnections()
+      })])
+      await options.records?.close()
+    }
   }
 }

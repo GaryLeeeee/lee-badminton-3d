@@ -2,6 +2,7 @@ import type { Input, Rules, State } from '../game/model'
 import { friendCodePattern, FRIEND_WINDOW_MS, invitePattern, type Request, type Room, type ServerMessage } from '../game/protocol'
 import { sampleSnapshot } from '../game/snapshot'
 import { unpack } from '../game/frames'
+import type { RecordMode, RecordStatus, WinTotals } from '../game/records'
 
 export interface Wire {
   send(data: string): void
@@ -29,6 +30,8 @@ export class FriendClient {
   ping = -1
   secondsLeft=0
   latest?: State
+  recordMode?:RecordMode
+  settlement?:RecordStatus
   private previous?: State
   private sampledAt = 0
   private wire?: Wire
@@ -47,7 +50,8 @@ export class FriendClient {
   private recovery?:Marker
   private networkType = ''
 
-  constructor(private connector: Connector | undefined, private changed: (event:Event) => void, private store?:RecoveryStore) {}
+  constructor(private connector: Connector | undefined, private changed: (event:Event) => void,
+    private store?:RecoveryStore, private share?:(totals:WinTotals)=>void) {}
   get host() { return !!this.room && this.room.host === this.id }
   get me() { return this.room?.seats.findIndex(s => s?.id === this.id) ?? -1 }
   get frozen() { return this.status !== 'connected' || !!this.room?.paused || !!this.room?.waiting.length || !!this.room?.countdown }
@@ -121,6 +125,7 @@ export class FriendClient {
     if(this.room||this.recovery)try{this.store?.write()}catch{ /* Session is also time limited. */ }
     this.recovery=undefined
     this.room=this.latest=this.previous=undefined
+    this.recordMode=this.settlement=undefined
     this.status='idle'
     this.ticket=this.id=''
     this.retryUntil=this.retryAt=this.failures=this.secondsLeft=0
@@ -217,6 +222,7 @@ export class FriendClient {
       case 'hello': {
         if (!this.pending) return
         if (msg.v!==1 || !msg.online) return this.finish('对战服务版本不匹配，请更新游戏')
+        this.recordMode=msg.records
         const ask=this.pending
         this.pending=undefined
         this.write({...ask,compact:1})
@@ -236,6 +242,13 @@ export class FriendClient {
       case 'room':
         if (this.room?.code===msg.room.code) this.updateRoom(msg.room)
         return
+      case 'settled':
+        if(this.room?.status==='ended' && this.room.round===msg.round){
+          this.settlement=msg.status
+          if(msg.status==='saved'&&msg.share)this.share?.(msg.share)
+          this.changed('status')
+        }
+        return
       case 'frame':
       case 'sync': {
         if (!this.room || this.room.status==='lobby' || msg.round!==this.room.round) return
@@ -244,6 +257,7 @@ export class FriendClient {
         if (state?.players?.length!==this.room.seats.length || (this.latest && this.latest.tick>state.tick)) return
         this.previous=this.latest
         this.latest=state
+        if(state.phase==='end' && !this.settlement)this.settlement=this.recordMode?'pending':'unavailable'
         this.sampledAt=now
         this.changed('frame')
         return
@@ -264,7 +278,10 @@ export class FriendClient {
     }
   }
   private updateRoom(room:Room,welcome=false) {
-    if (room.status==='lobby' || room.round!==this.room?.round) this.previous=this.latest=undefined
+    if (room.status==='lobby' || room.round!==this.room?.round) {
+      this.previous=this.latest=undefined
+      this.settlement=undefined
+    }
     this.room=room
     if (this.me<0) return this.finish('你的座位已失效')
     this.changed(welcome?'welcome':'room')

@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core'
 import { WebSocket } from 'ws'
 import { touchBundle } from './touch-bundle.mjs'
 import { bootWx } from './wx-test-host.mjs'
+import { mockSocial, recordSession } from './test-records.mjs'
 
 const output='test-results/online'
 mkdirSync(output,{recursive:true})
@@ -18,7 +19,7 @@ const browser=await chromium.launch({channel:'chrome',headless:true,args:[
 ]})
 const errors=[], processes=[]
 async function run(entry,pattern) {
-  const proc=spawn(process.execPath,[entry],{env:{...process.env,WECHAT_APPID:appId,HOST:'127.0.0.1',PORT:'0'}})
+  const proc=spawn(process.execPath,[entry],{env:{...process.env,WECHAT_APPID:appId,HOST:'127.0.0.1',PORT:'0',RECORDS_DRIVER:'memory'}})
   processes.push(proc)
   proc.stderr.on('data',chunk=>errors.push(String(chunk)))
   const [chunk]=await once(proc.stdout,'data',{signal:AbortSignal.timeout(6000)})
@@ -44,7 +45,9 @@ async function device(port,user,boot={}) {
   })
   await p.exposeFunction('roomSend',(key,data)=>sockets.get(key)?.send(data))
   await p.exposeFunction('roomClose',key=>sockets.get(key)?.close())
-  await bootWx(p,bundle,async page=>page.evaluate(({query,marker})=>{
+  await bootWx(p,bundle,async page=>{
+    if(boot.social)await mockSocial(page)
+    await page.evaluate(({query,marker})=>{
     let next=0
     const listeners=new Map()
     const wx=globalThis.hostArgs[0]
@@ -88,7 +91,8 @@ async function device(port,user,boot={}) {
         }}
       }
     }
-  },boot))
+    },boot)
+  })
   const choose=(...words)=>p.evaluate(words=>{for(const name of words)globalThis.probe.choose(name)},words)
   const wait=async word=>{
     try {
@@ -121,6 +125,8 @@ async function cloudSession() {
   const port=await run('dist/cloudrun/server.cjs',/端口 (\d+)/)
   const base='http://127.0.0.1:'+port
   assert.equal(await (await fetch(base+'/healthz')).text(),'ok')
+  assert.equal((await fetch(base+'/healthz')).headers.get('x-badminton-records'),'memory')
+  await recordSession(port,device)
   const a=await device(port,'home'), b=await device(port,'away')
   await a.choose('好友对战','双打  2V2','5 分')
   await a.capture('create')

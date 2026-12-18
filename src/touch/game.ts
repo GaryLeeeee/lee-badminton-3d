@@ -1,5 +1,6 @@
 import { emptyInput, STEP, teamOf, type State, type Skill, type Shot, type Seat } from '../game/model'
 import { FriendClient } from '../online/client'
+import { PlayerBook } from './book'
 import { canStart, friendCodePattern, invitePattern } from '../game/protocol'
 import { nickname, nicknameHint } from '../game/nickname'
 import { Match } from '../game/sim'
@@ -7,7 +8,7 @@ import { preferenceKey, readPreferences, localPlayers, type Preferences } from '
 import { direction, hitTarget, type Layout, type Action, type Target } from './layout'
 import type { Contact, TouchHost, TouchPhase, LaunchQuery, ShareCard } from './host'
 
-export type Page = 'home' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby'
+export type Page = 'home' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records'
 
 export class TouchGame {
   page: Page = 'home'
@@ -15,6 +16,7 @@ export class TouchGame {
   seats: Seat[] = []
   match?: Match
   readonly net: FriendClient
+  readonly book: PlayerBook
   code = ''
   selected = -1
   returned=false
@@ -35,9 +37,11 @@ export class TouchGame {
   private editingName=false
   revision = 0
 
-  constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'recovery' | 'share' | 'vibrate' | 'editNickname'>) {
+  constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'social' | 'recovery' | 'share' | 'vibrate' | 'editNickname'>) {
     this.prefs = readPreferences(host)
-    this.net = new FriendClient(host.rooms, event => this.onNetwork(event),host.recovery)
+    this.book = new PlayerBook(host,()=>this.revision++)
+    this.net = new FriendClient(host.rooms, event => this.onNetwork(event),host.recovery,
+      totals=>{void this.book.social.sync(totals)})
   }
   recover() {
     const code=this.net.recover()
@@ -136,7 +140,7 @@ export class TouchGame {
         this.pageTo(room?.paused&&this.net.host?'paused':'playing')
         if(this.net.room?.status==='playing')this.send()
       }
-      if (latest.phase==='end' && this.page!=='result') {
+      if (latest.phase==='end' && this.page!=='result' && this.page!=='records') {
         this.frame=latest
         this.pageTo('result')
       }
@@ -212,6 +216,7 @@ export class TouchGame {
     try { this.host.save(preferenceKey, this.prefs) } catch { /* Play without persistence. */ }
   }
   private pageTo(next: Page) {
+    if(this.page==='records'&&next!=='records')this.book.close()
     this.release()
     this.page = next
     this.revision++
@@ -236,8 +241,20 @@ export class TouchGame {
   }
   act(action: Action) {
     const p = this.prefs
+    if(this.page==='records' && !this.invitation && action!=='leave'){
+      if(this.book.writing)return
+      if(action==='back')this.pageTo(this.previous)
+      else{this.book.act(action,p.nickname);this.revision++}
+      return
+    }
     if (this.roomAction(action)) return
     switch (action) {
+      case 'records':
+        if(this.page!=='home'&&this.page!=='result')return
+        this.previous=this.page
+        this.pageTo('records')
+        this.book.open(!!this.match||!this.available,p.nickname)
+        return
       case 'friends':
         this.code=''; this.net.notice=''; this.pageTo('friends'); return
       case 'play': if (!this.net.room) this.start(); return
@@ -384,7 +401,10 @@ export class TouchGame {
     while (this.remainder >= STEP) {
       this.remainder -= STEP
       this.match.step()
-      if (this.match.s.phase === 'end') { this.pageTo('result'); break }
+      if (this.match.s.phase === 'end') {
+        this.book.practice.finish(this.match)
+        this.pageTo('result'); break
+      }
     }
     this.feedback(this.match.s)
   }
