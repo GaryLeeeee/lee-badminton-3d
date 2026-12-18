@@ -18,6 +18,8 @@
     "dev": "npm run build && npm run start",
     "test": "node scripts/test.mjs",
     "test:mysql": "node scripts/test-mysql.mjs",
+    "test:load": "npm run build:cloud && node scripts/test-load.mjs",
+    "test:cluster": "npm run build:cloud && node scripts/test-cluster.mjs",
     "test:browser": "npm run build && node scripts/browser.mjs local && node scripts/browser.mjs keyboard && node scripts/browser.mjs multi && node scripts/browser.mjs four",
     "test:lan": "npm run build && node scripts/lancheck.mjs",
     "package": "npm run build && sh scripts/runtimes.sh && node scripts/package.mjs"
@@ -26,6 +28,7 @@
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/rajdhani": "^5.3.1",
+    "@redis/client": "^5.12.5",
     "lucide": "^1.91.0",
     "mysql2": "^3.27.0",
     "three": "^0.180.0",

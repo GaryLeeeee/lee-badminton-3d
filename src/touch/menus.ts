@@ -1,6 +1,8 @@
+import { tier, deltaText } from '../game/arena'
 import { botNames, skills, venues, other, type State } from '../game/model'
 import { Paint, white, ink, lime, ice, glass, type Icon } from './paint'
 import type { Action } from './layout'
+import { announcement } from './announcements'
 
 export function clock(seconds: number) {
   const pad = (n: number) => ('0' + Math.floor(n)).slice(-2)
@@ -21,16 +23,20 @@ export function home(p: Paint) {
   for (let i=0;i<14;i++) for (let j=0;j<5;j++)
     p.dot(x+width-71+i*7-j*1.6,y+61+j*6,1.18,'rgba(117,216,255,.22)')
   const brand = y+36
-  p.icon('feather',x+13,brand,30,lime)
-  c.save(); c.translate(x+35,brand+1); c.transform?.(1,0,-.17,1,0,0)
-  p.text('FEATHER',0,0,15,white,'left');p.text('RUSH',76,0,15,lime,'left')
+  p.icon('feather',x+12,brand,29,lime)
+  c.save(); c.translate(x+29,brand); c.transform?.(1,0,-.17,1,0,0)
+  p.text('FEATHER',0,-6,12,white,'left',true,57);p.text('RUSH',0,7,14,lime,'left')
   c.restore()
   p.round('sound',sound?'sound':'muted',x+width-19,brand,17,'rgba(8,30,62,.46)')
-  const statsX=x+width-120
-  p.target('records',statsX,brand-21,74,42)
-  p.rect(statsX,brand-17,74,34,17,g.isDown('records')?'#24568c':glass,'#5488b4')
-  p.icon('trophy',statsX+18,brand,17,lime)
-  p.text('战绩',statsX+48,brand+1,15)
+  const chipW=Math.min(74,(width-148)/2)
+  for (const action of ['announcements','records'] as const) {
+    const news=action==='announcements', left=x+width-46-chipW-(news?chipW+7:0)
+    p.target(action,left,brand-21,chipW,42)
+    p.rect(left,brand-17,chipW,34,17,g.isDown(action)?'#24568c':glass,'#5488b4')
+    p.icon(news?'megaphone':'trophy',left+chipW/2-17,brand,17,lime)
+    p.text(news?'公告':'战绩',left+chipW/2+11,brand+1,15)
+    if(news&&g.announcementUnread)p.dot(left+chipW-5,brand-13,4.5,'#ff784f',ink,1.5)
+  }
   // Hand-set, slanted title with two sports stripes.
   c.save(); c.translate(x+width*.5,y+105); c.transform?.(1,0,-.15,1,0,0)
   const font = width*.238
@@ -58,11 +64,13 @@ export function home(p: Paint) {
   p.button('play','开始比赛',x,y+215,width,51,true,'play',22)
   p.icon('dash',x+width-22,y+241,20,'#558327')
   const cy=y+300
-  p.target('friends',x,cy-22,width,44)
-  p.rect(x,cy-22,width,44,12,g.isDown('friends')?'#1050a0':'#1264bb','#70ceff',1.2)
-  p.icon('double',x+width/2-52,cy,22,white)
-  p.text('好友对战',x+width/2+9,cy+1,19)
-  p.text('2–4 人',x+width-12,cy+1,12,'#bfeaff','right')
+  for(const action of ['friends','arena'] as const){
+    const ranked=action==='arena', xx=ranked?x+modeW+10:x
+    p.target(action,xx,cy-22,modeW,44)
+    p.rect(xx,cy-22,modeW,44,12,g.isDown(action)?'#1050a0':ranked?'#095579':'#1264bb',ranked?'#42dabf':'#70ceff',1.2)
+    p.icon(ranked?'trophy':'double',xx+modeW/2-42,cy,20,ranked?lime:white)
+    p.text(ranked?'在线匹配':'好友对战',xx+modeW/2+12,cy+1,17)
+  }
   p.button('settings','对战设置',x,y+331,modeW,39,false,'settings',15)
   p.button('help','操作指南',x+modeW+10,y+331,modeW,39,false,'help',15)
   const botInfo = rules.doubles && (bots[1]!==bots[2] || bots[1]!==bots[3]) ? '自定义阵容' : skills[bots[1]]+'机器人'
@@ -74,6 +82,37 @@ export function home(p: Paint) {
   p.icon('next',venue+83,h-36,21,g.isDown('next')?lime:white)
   p.icon((['sun','sunset','moon'] as Icon[])[rules.venue],venue-42,h-36,22,lime)
   p.text(venues[rules.venue],venue+13,h-35,16)
+}
+
+export function announcementPanel(p: Paint) {
+  const {version, title, icon, highlights} = announcement
+  const {x,y,w} = p.panel(584,352,'更新公告','','back')
+  const banner = p.c.createLinearGradient(x,y,x+w,y+80)
+  banner.addColorStop(0,'#1257bc'); banner.addColorStop(.6,'#1074b8'); banner.addColorStop(1,'#0d536e')
+  p.rect(x+22,y+56,w-44,68,13,banner,'#358cc2')
+  const right = x+w-87
+  for (let i=0;i<3;i++) {
+    const a=right-95+i*33
+    p.poly([a,y+124,a+45,y+56,a+66,y+56,a+21,y+124],'rgba(105,237,255,.14)')
+  }
+  for (let i=0;i<7;i++) for (let j=0;j<5;j++) {
+    p.dot(right-159+i*7-j*2,y+77+j*6,1.25,'rgba(143,233,255,.32)')
+  }
+  p.poly([right-76,y+89,right-17,y+83,right-17,y+89],lime)
+  p.poly([right-59,y+98,right-18,y+94,right-18,y+98],white)
+  p.dot(right,y+90,27,'#073467','#57ddf1',1.8)
+  p.icon(icon,right,y+90,36,lime)
+  p.rect(x+37,y+75,78,30,9,lime)
+  p.text('V'+version,x+76,y+91,16,ink,'center',true,69)
+  p.text(title,x+129,y+91,24,white,'left',true,239)
+  highlights.forEach(([heading,detail],i) => {
+    const cy=y+153+i*48
+    if(i)p.rect(x+27,cy-24,w-54,1,0,'#25496e')
+    p.icon('dash',x+34,cy,15,lime)
+    p.text(heading,x+49,cy+1,16,white,'left',true,86)
+    p.text(detail,x+145,cy+1,15,'#d4e9fb','left',false,w-174)
+  })
+  p.button('back','知道了',x+w/2-133,y+286,266,46,true,'check',19)
 }
 
 function choices(p: Paint, x: number, y: number, label: string, values: [Action,string][], selected: number, color = white) {
@@ -194,13 +233,13 @@ export function pauseMenu(p: Paint) {
   if (online) p.text(guest?'比赛仍在进行':'球友正在等你继续',x+324,y+293,14,lime)
   else p.button('play','重新开始',x+227,y+271,195,42,false,'restart',15)
   p.target('quit',x+100,y+317,244,44)
-  p.text(online?'退出好友房':'结束本局，返回首页',x+222,y+339,15,p.g.isDown('quit')?white:ice)
+  p.text(p.g.net.room?.arena?'退出比赛':online?'退出好友房':'结束本局，返回首页',x+222,y+339,15,p.g.isDown('quit')?white:ice)
 }
 
 export function confirmExit(p: Paint) {
-  const online=!!p.g.net.room
-  const {x,y}=p.panel(392,189,online?'退出好友房':'结束比赛','LEAVE MATCH','back')
-  p.text(online?'退出后若还有球友，机器人将代打。':'返回首页将放弃当前比分，确定退出吗？',x+196,y+87,16,ice)
+  const online=!!p.g.net.room, mode=p.g.net.room?.arena
+  const {x,y}=p.panel(392,189,mode?'退出比赛':online?'退出好友房':'结束比赛','LEAVE MATCH','back')
+  p.text(mode==='ranked'?'退赛将判负并扣 16 分，其他玩家不计分。':mode?'退赛将结束本局，确定退出吗？':online?'退出后若还有球友，机器人将代打。':'返回首页将放弃当前比分，确定退出吗？',x+196,y+87,16,ice)
   p.button('back','取消',x+22,y+122,134,44)
   p.button('home','返回首页',x+168,y+122,202,44,true,'home')
 }
@@ -214,10 +253,15 @@ export function results(p: Paint, s: State) {
     unavailable:'云端未开启',disabled:'未开启记录',practice:'人机局不计入',interrupted:'中断局不计入',failed:'保存失败'}
   const saved=net.settlement==='saved'&&p.g.book.social.warning?'微信榜待同步':status[net.settlement??'unavailable']
   const note=net.room?saved:p.g.book.practice.persistent?'本机已记录':'仅本次可见'
-  p.text(note,x+331,y+31,13,ice,'right')
-  p.button('records','查看战绩',x+343,y+12,109,36,false,'trophy',14)
+  const mode=net.room?.arena, out=net.room?.retired
+  if(mode){
+    p.text((mode==='ranked'?'排位赛':'快速匹配')+'  ·  '+(net.room!.rules.doubles?'双打':'单打'),x+w-24,y+31,15,ice,'right')
+  }else{
+    p.text(note,x+331,y+31,13,ice,'right')
+    p.button('records','查看战绩',x+343,y+12,109,36,false,'trophy',14)
+  }
   p.icon('trophy',mid-64,y+82,33,color)
-  p.text(won?'比赛胜利':'再接再厉',mid+17,y+83,27,color)
+  p.text(out!==undefined?'球友退赛':won?'比赛胜利':'再接再厉',mid+17,y+83,27,color)
   for(const side of [team,away]){
     const cx=mid+(side===team?-145:145), color=side?'#ffb773':'#86deff'
     if(!net.room)p.text(side===team?'我方':'对方',mid+(side===team?-118:118),y+135,17,color)
@@ -234,6 +278,23 @@ export function results(p: Paint, s: State) {
   p.text('∶',mid,y+135,25,ice)
   p.text(s.score[away],mid+46,y+135,43)
   p.rect(x+20,y+174,w-40,58,12,'#0b294b')
+  if(mode){
+    const change=net.rating
+    let info=out!==undefined?net.room!.seats[out]!.name+'已退出，本局结束':'快速匹配不计积分'
+    if(mode==='ranked'){
+      if(!change)info='正在结算排位积分…'
+      else if(change==='failed')info='积分保存失败，请稍后查看排位赛'
+      else if(change==='invalid')info='本局未满足计分条件'
+      else if(change.reason==='repeat')info='30 分钟内重复交手，本局不计分'
+      else if(change.reason==='void')info='其他玩家退赛，你的积分不变'
+      else info=tier(change.points).name+'   '+change.points+' 分    '+deltaText(change.delta)
+    }
+    p.text(info,mid,y+193,18,lime)
+    p.text('用时 '+clock(s.elapsed)+'    ·    最长回合 '+s.best+' 拍    ·    我方杀球 '+s.smashes[team]+' 次',mid,y+218,13,ice)
+    p.button('home','返回首页',x+20,y+249,174,45,false,'home')
+    p.button('arena','返回匹配',x+206,y+249,246,45,true,'restart')
+    return
+  }
   const stats=[['用时',clock(s.elapsed)],['最长回合',s.best+' 拍'],['我方杀球',s.smashes[team]+' 次'],['我方最快',s.topSpeed[team]+' km/h']]
   stats.forEach(([key,value],i)=>{
     const xx=x+20+(i+.5)*108

@@ -127,7 +127,7 @@ export async function recordSession(port,device){
   assert.equal((await audit()).storage.length,1)
   await a.p.evaluate(()=>{globalThis.audit.failRemove=false})
   await a.choose('重试移除微信榜数据')
-  await a.wait('个人资料和好友房战绩已删除')
+  await a.wait('个人资料、好友房战绩和排位积分已删除')
   assert.deepEqual((await audit()).storage,[])
   await b.choose('查看战绩')
   await b.wait('0%')

@@ -1,5 +1,6 @@
+import type { ArenaMode, QueueState, RankReceipt } from '../game/arena'
 import type { Input, Rules, State } from '../game/model'
-import { friendCodePattern, FRIEND_WINDOW_MS, invitePattern, type Request, type Room, type ServerMessage } from '../game/protocol'
+import { friendCodePattern, FRIEND_GRACE_MS, FRIEND_WINDOW_MS, invitePattern, type Request, type Room, type ServerMessage } from '../game/protocol'
 import { sampleSnapshot } from '../game/snapshot'
 import { unpack } from '../game/frames'
 import type { RecordMode, RecordStatus, WinTotals } from '../game/records'
@@ -12,7 +13,7 @@ export interface Connector {
   connect(events: {message: (text:string) => void; closed: () => void}): Wire
 }
 
-type Enter = Extract<Request, {type:'create'|'join'|'resume'|'recover'}>
+type Enter = Extract<Request, {type:'create'|'join'|'resume'|'recover'|'queue'}>
 type Event = 'status' | 'room' | 'frame' | 'exit' | 'welcome'
 type Marker = {code:string;id:string;at:number}
 export interface RecoveryStore {
@@ -24,6 +25,10 @@ export interface RecoveryStore {
 // wx globals or persistent user identity in the gameplay code.
 export class FriendClient {
   room?: Room
+  queue?:QueueState
+  rating?:RankReceipt
+  fromArena=false
+  requeued=false
   id = ''
   status: 'idle'|'connecting'|'connected'|'reconnecting' = 'idle'
   notice = ''
@@ -56,6 +61,11 @@ export class FriendClient {
   get me() { return this.room?.seats.findIndex(s => s?.id === this.id) ?? -1 }
   get frozen() { return this.status !== 'connected' || !!this.room?.paused || !!this.room?.waiting.length || !!this.room?.countdown }
   get busy() { return this.status === 'connecting' || this.status === 'reconnecting' }
+  seek(mode:ArenaMode,doubles:boolean){this.enter({type:'queue',mode,doubles})}
+  confirm(){
+    const offer=this.queue?.offer
+    if(offer&&!this.queue?.accepted)this.send({type:'confirmMatch',offer})
+  }
   create(rules:Rules,name='') { this.enter({type:'create',rules:{...rules},name}) }
   join(code:string,invite?:string,name='') {
     if (invite!==undefined && (!invitePattern.test(invite)||!friendCodePattern.test(code))) return this.error('邀请无效，请好友重新分享')
@@ -63,7 +73,7 @@ export class FriendClient {
     this.enter({type:'join',code,name,invite})
   }
   private mark(now:number) {
-    if (!this.store || !this.room?.invite || this.status!=='connected') return
+    if (!this.store || !(this.room?.invite||this.room?.arena) || this.status!=='connected') return
     this.markAt=now+10000
     try { this.store.write({code:this.room.code,id:this.id,at:now}) } catch { /* Storage may be disabled. */ }
   }
@@ -93,6 +103,7 @@ export class FriendClient {
     if (!this.connector) return this.error('联机服务尚未配置，可先体验单机')
     if (this.offline) return this.error('网络不可用，请联网后再试')
     this.notice=''
+    this.fromArena=action.type==='queue'
     this.status='connecting'
     this.dial(action)
   }
@@ -125,6 +136,8 @@ export class FriendClient {
     if(this.room||this.recovery)try{this.store?.write()}catch{ /* Session is also time limited. */ }
     this.recovery=undefined
     this.room=this.latest=this.previous=undefined
+    this.queue=this.rating=undefined
+    this.requeued=false
     this.recordMode=this.settlement=undefined
     this.status='idle'
     this.ticket=this.id=''
@@ -132,9 +145,10 @@ export class FriendClient {
     this.ping=-1
     this.notice=reason
     this.changed('exit')
+    if(this.status==='idle')this.fromArena=false
   }
   leave() {
-    if (this.status==='connected') this.send({type:'leave'})
+    if (this.status==='connected') this.send(this.queue?{type:'cancelMatch'}:{type:'leave'})
     this.finish('')
   }
   private disconnected() {
@@ -142,8 +156,9 @@ export class FriendClient {
     if (!this.recovery && (!this.ticket || !this.room)) return this.finish('无法连接对战服务，请稍后重试')
     const now=Date.now()
     if (!this.retryUntil) {
-      this.retryUntil=now+FRIEND_WINDOW_MS
-      this.secondsLeft=FRIEND_WINDOW_MS/1000
+      const window=this.room?.arena?FRIEND_GRACE_MS:FRIEND_WINDOW_MS
+      this.retryUntil=now+window
+      this.secondsLeft=window/1000
     }
     this.status='reconnecting'
     this.retryAt=now+Math.min(6000,500*2**Math.min(4,this.failures++))
@@ -223,12 +238,29 @@ export class FriendClient {
         if (!this.pending) return
         if (msg.v!==1 || !msg.online) return this.finish('对战服务版本不匹配，请更新游戏')
         this.recordMode=msg.records
+        if(this.pending.type==='queue'&&!msg.arena)return this.finish('服务尚未开放匹配，可以先玩好友对战')
         const ask=this.pending
         this.pending=undefined
         this.write({...ask,compact:1})
         return
       }
+      case 'queue':
+        if(this.room||!this.fromArena)return
+        if(msg.queue.offer)this.requeued=false
+        else if(this.queue?.offer)this.requeued=true
+        this.queue=msg.queue
+        this.status='connected'
+        this.changed('status')
+        return
+      case 'rating':
+        if(this.room?.arena==='ranked'&&this.room.status==='ended'&&this.room.round===msg.round){
+          this.rating=msg.change
+          this.changed('status')
+        }
+        return
       case 'welcome':
+        this.queue=undefined
+        this.fromArena=!!msg.room.arena
         this.id=msg.id
         this.ticket=msg.token
         this.status='connected'
@@ -257,7 +289,7 @@ export class FriendClient {
         if (state?.players?.length!==this.room.seats.length || (this.latest && this.latest.tick>state.tick)) return
         this.previous=this.latest
         this.latest=state
-        if(state.phase==='end' && !this.settlement)this.settlement=this.recordMode?'pending':'unavailable'
+        if(state.phase==='end' && !this.settlement&&!this.room.arena)this.settlement=this.recordMode?'pending':'unavailable'
         this.sampledAt=now
         this.changed('frame')
         return

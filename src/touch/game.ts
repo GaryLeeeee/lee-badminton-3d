@@ -1,5 +1,7 @@
 import { emptyInput, STEP, teamOf, type State, type Skill, type Shot, type Seat } from '../game/model'
 import { FriendClient } from '../online/client'
+import { announcementKey, clientVersion, hasNewAnnouncement } from './announcements'
+import { ArenaProfile } from './arena-profile'
 import { PlayerBook } from './book'
 import { canStart, friendCodePattern, invitePattern } from '../game/protocol'
 import { nickname, nicknameHint } from '../game/nickname'
@@ -8,15 +10,17 @@ import { preferenceKey, readPreferences, localPlayers, type Preferences } from '
 import { direction, hitTarget, type Layout, type Action, type Target } from './layout'
 import type { Contact, TouchHost, TouchPhase, LaunchQuery, ShareCard } from './host'
 
-export type Page = 'home' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records'
+export type Page = 'home' | 'announcements' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records' | 'arena'
 
 export class TouchGame {
   page: Page = 'home'
   readonly prefs: Preferences
+  announcementUnread: boolean
   seats: Seat[] = []
   match?: Match
   readonly net: FriendClient
   readonly book: PlayerBook
+  readonly arena:ArenaProfile
   code = ''
   selected = -1
   returned=false
@@ -34,13 +38,28 @@ export class TouchGame {
   private remainder = 0
   private previous: Page = 'home'
   private editingName=false
+  private goingHome=false
   revision = 0
 
   constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'social' | 'recovery' | 'share' | 'editNickname'>) {
     this.prefs = readPreferences(host)
+    this.announcementUnread = hasNewAnnouncement(host)
+    this.arena=new ArenaProfile(host.rooms,()=>this.revision++)
     this.book = new PlayerBook(host,()=>this.revision++)
     this.net = new FriendClient(host.rooms, event => this.onNetwork(event),host.recovery,
       totals=>{void this.book.social.sync(totals)})
+  }
+  launch(query?: LaunchQuery) {
+    this.recover()
+    this.openInvite(query)
+    if (this.announcementUnread && this.page === 'home' && this.net.status === 'idle' && !this.invitation) {
+      this.act('announcements')
+    }
+  }
+  announcementShown() {
+    if (!this.announcementUnread || this.page !== 'announcements') return
+    this.announcementUnread = false
+    try { this.host.save(announcementKey, clientVersion) } catch { /* Remember for this session. */ }
   }
   recover() {
     const code=this.net.recover()
@@ -121,7 +140,7 @@ export class TouchGame {
     if (!room) return ''
     if (status==='reconnecting') return '正在重新连接'
     if (room.status==='playing' && room.waiting.length) return '等待球友重连'
-    if (room.countdown) return '即将继续比赛'
+    if (room.countdown) return room.intro?'即将开赛':'即将继续比赛'
     if (room.paused && !this.net.host) return '房主已暂停比赛'
     return ''
   }
@@ -146,14 +165,22 @@ export class TouchGame {
     this.revision++
     if (event==='exit') {
       this.frame=undefined; this.seats=[]; this.selected=-1; this.blocked=false;this.returned=false
-      this.pageTo('friends')
+      if(this.goingHome)return
+      const arena=this.net.fromArena||this.page==='arena'
+      const refresh=arena&&this.page!=='arena'&&!this.invitation
+      this.pageTo(arena?'arena':'friends')
+      if(refresh)this.arena.load()
       if(this.invitation)this.enterInvitation()
       return
     }
     if (!room) return
     if (event==='room'||event==='welcome') {
       if(room.code===this.invitation?.code&&room.invite===this.invitation.invite)this.invitation=undefined
-      if(room.invite&&(event==='welcome'||this.epoch!==room.epoch))this.input={...emptyInput(),assist:this.prefs.assist}
+      if(room.arena){
+        this.arena.mode=room.arena
+        this.arena.doubles=room.rules.doubles
+      }
+      if((room.arena||room.invite)&&(event==='welcome'||this.epoch!==room.epoch))this.input={...emptyInput(),assist:this.prefs.assist}
       this.epoch=room.epoch
       if(event==='welcome'&&room.status==='playing')this.returned=true
       if(!this.net.frozen||room.status!=='playing')this.returned=false
@@ -178,6 +205,26 @@ export class TouchGame {
     if (action==='decline') { this.invitation=undefined;this.release();return true }
     if (action==='accept') { this.enterInvitation();return true }
     if (action==='leave') { this.invitation=undefined;net.leave(); return true }
+    if(this.page==='arena'){
+      const a=this.arena
+      if(action==='arena-rules')a.rules=!a.rules
+      else if(action==='back'){
+        if(net.status!=='idle')net.leave()
+        this.pageTo('home')
+      }else if(action==='cancel-match')net.leave()
+      else if(net.queue&&action==='confirm-match')net.confirm()
+      else if(net.status==='idle'){
+        net.notice=''
+        if(action==='quick'||action==='ranked'){
+          if(action!==a.mode){a.mode=action;a.load()}
+        }else if(action==='singles'||action==='doubles')a.doubles=action==='doubles'
+        else if(action==='refresh-rank')a.load()
+        else if(action==='seek'&&(a.mode==='quick'||a.rating))net.seek(a.mode,a.doubles)
+        else if(action==='records')return false
+      }
+      this.revision++
+      return true
+    }
     if (net.busy && action!=='back') return true
     if (action==='nickname') { void this.changeName(); return true }
     if (this.page==='friends') {
@@ -213,6 +260,7 @@ export class TouchGame {
     try { this.host.save(preferenceKey, this.prefs) } catch { /* Play without persistence. */ }
   }
   private pageTo(next: Page) {
+    if(this.page==='arena'&&next!=='arena')this.arena.close()
     if(this.page==='records'&&next!=='records')this.book.close()
     this.release()
     this.page = next
@@ -238,16 +286,36 @@ export class TouchGame {
   }
   act(action: Action) {
     const p = this.prefs
+    if (this.page === 'announcements' && !this.invitation) {
+      if (action === 'back') this.pageTo('home')
+      return
+    }
     if(this.page==='records' && !this.invitation && action!=='leave'){
       if(this.book.writing)return
-      if(action==='back')this.pageTo(this.previous)
+      if(action==='back'){
+        this.pageTo(this.previous)
+        if(this.previous==='arena')this.arena.load()
+      }
       else{this.book.act(action,p.nickname);this.revision++}
       return
     }
     if (this.roomAction(action)) return
     switch (action) {
+      case 'announcements':
+        if (this.page !== 'home' || this.net.status !== 'idle' || this.invitation) return
+        this.pageTo('announcements')
+        return
+      case 'arena':
+        if(this.page==='result'&&this.net.room?.arena){this.net.leave();return}
+        if(this.page!=='home')return
+        this.net.notice=''
+        this.arena.rules=false
+        this.arena.doubles=p.rules.doubles
+        this.pageTo('arena')
+        this.arena.load()
+        return
       case 'records':
-        if(this.page!=='home'&&this.page!=='result')return
+        if(this.page!=='home'&&this.page!=='result'&&this.page!=='arena')return
         this.previous=this.page
         this.pageTo('records')
         this.book.open(!!this.match||!this.available,p.nickname)
@@ -256,7 +324,9 @@ export class TouchGame {
         this.code=''; this.net.notice=''; this.pageTo('friends'); return
       case 'play': if (!this.net.room) this.start(); return
       case 'home':
+        this.goingHome=true
         if (this.net.room) this.net.leave()
+        this.goingHome=false
         this.match = undefined
         this.seats = []
         this.pageTo('home')

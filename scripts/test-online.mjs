@@ -19,7 +19,7 @@ const browser=await chromium.launch({channel:'chrome',headless:true,args:[
 ]})
 const errors=[], processes=[]
 async function run(entry,pattern) {
-  const proc=spawn(process.execPath,[entry],{env:{...process.env,WECHAT_APPID:appId,HOST:'127.0.0.1',PORT:'0',RECORDS_DRIVER:'memory'}})
+  const proc=spawn(process.execPath,[entry],{env:{WECHAT_APPID:appId,HOST:'127.0.0.1',PORT:'0',RECORDS_DRIVER:'memory',DRAIN_SECONDS:'0'}})
   processes.push(proc)
   proc.stderr.on('data',chunk=>errors.push(String(chunk)))
   const [chunk]=await once(proc.stdout,'data',{signal:AbortSignal.timeout(6000)})
@@ -94,6 +94,14 @@ async function device(port,user,boot={}) {
     },boot)
   })
   const choose=(...words)=>p.evaluate(words=>{for(const name of words)globalThis.probe.choose(name)},words)
+  if (boot.query || boot.marker) {
+    const {labels,data}=await p.evaluate(()=>globalThis.probe.status())
+    assert.ok(!labels.includes('更新公告'))
+    assert.equal(data['feather-announcement-v1'],undefined)
+  } else {
+    assert.equal(calls.length,0,'announcements work without a server connection')
+    await choose('知道了')
+  }
   const wait=async word=>{
     try {
       await p.waitForFunction(word=>{
@@ -121,15 +129,109 @@ async function device(port,user,boot={}) {
   return {p,choose,wait,capture,calls,edit}
 }
 
+async function playEleven(a,b,capture){
+  await Promise.all([a.wait('单打 · 11 分'),b.wait('单打 · 11 分')])
+  const first=await a.p.evaluate(()=>globalThis.probe.status().labels.includes('点击右侧「发球」'))
+  const winner=first?a:b,loser=first?b:a
+  await winner.capture(capture)
+  // No score injection. Each point follows an actual touch, flight and landing.
+  for(let i=0;i<11;i++){
+    await winner.wait('点击右侧「发球」')
+    if(i===5)await winner.wait('5')
+    await winner.choose('发球')
+    await winner.wait('我方得分  +1')
+  }
+  await Promise.all([winner.wait('比赛胜利'),loser.wait('再接再厉')])
+  await Promise.all([winner.wait('11'),loser.wait('11')])
+  return {winner,loser,first}
+}
+
+async function arenaSession(port){
+  const a=await device(port,'rank-one'), b=await device(port,'rank-two')
+  await a.capture('home-v5')
+  await a.choose('在线匹配')
+  await a.wait('11 分制  ·  轻松热身')
+  await a.wait('11 分制  ·  争夺段位')
+  await a.capture('arena-quick')
+  await a.choose('排位规则')
+  await a.wait('王者')
+  await a.capture('arena-rules')
+  await a.choose('知道了')
+  await a.choose('双打  2V2','开始匹配')
+  await a.wait('已找到 1 / 4 人')
+  await a.capture('arena-queue')
+  await a.choose('取消匹配','单打  1V1')
+  await b.choose('在线匹配')
+  await Promise.all([a.choose('开始匹配'),b.choose('开始匹配')])
+  await Promise.all([a.wait('确认参赛'),b.wait('确认参赛')])
+  await Promise.all([a.choose('确认参赛'),b.choose('确认参赛')])
+  const quick=await playEleven(a,b,'arena-quick-play')
+  await Promise.all([a.wait('快速匹配不计积分'),b.wait('快速匹配不计积分')])
+  await quick.winner.capture('arena-quick-result')
+  await Promise.all([a.choose('返回匹配'),b.choose('返回匹配')])
+  await Promise.all([a.wait('开始匹配'),b.wait('开始匹配')])
+  console.log('Quick singles: continued beyond 5 points, finished 11-0 without ranked points or record opt-in')
+  for(const phone of [a,b]){
+    await phone.choose('排位赛')
+    await phone.wait('去开启战绩')
+    await phone.choose('去开启战绩')
+    await phone.wait('仅自己可见')
+    await phone.choose('仅自己可见')
+    await phone.wait('近 0 场')
+    await phone.p.evaluate(()=>globalThis.probe.tap(668,37))
+    await phone.wait('1000 分')
+    if(phone===a)await a.capture('arena-rank')
+    await phone.choose('开始匹配')
+  }
+  await Promise.all([a.wait('确认参赛'),b.wait('确认参赛')])
+  await a.capture('arena-confirm')
+  await a.choose('确认参赛')
+  await a.wait('已确认 1 / 2 人')
+  await b.choose('确认参赛')
+  await b.wait('排位赛 · 即将开赛')
+  await b.capture('arena-countdown')
+  await Promise.all([a.wait('高远'),b.wait('高远')])
+  await a.p.evaluate(()=>globalThis.probe.tap(230,31))
+  await a.choose('退出比赛')
+  await a.capture('arena-quit')
+  await a.choose('返回首页')
+  await b.wait('其他玩家退赛，你的积分不变')
+  await b.capture('arena-result')
+  await b.choose('返回匹配')
+  await b.wait('1000 分')
+  await a.choose('在线匹配')
+  await a.wait('984 分')
+  await a.capture('arena-rank-change')
+  await Promise.all([a.choose('开始匹配'),b.choose('开始匹配')])
+  await Promise.all([a.wait('确认参赛'),b.wait('确认参赛')])
+  await Promise.all([a.choose('确认参赛'),b.choose('确认参赛')])
+  const {winner,loser,first}=await playEleven(a,b,'arena-play')
+  const gain=first?17:15
+  const winPoints=(first?984:1000)+gain, lossPoints=(first?1000:984)-gain
+  await Promise.all([winner.wait('青铜   '+winPoints+' 分    +'+gain),loser.wait('青铜   '+lossPoints+' 分    -'+gain)])
+  await winner.capture('arena-win')
+  await winner.choose('返回匹配')
+  await winner.wait(winPoints+' 分')
+  await winner.wait('+'+gain)
+  await winner.choose('双打  2V2')
+  await winner.wait('1000 分')
+  for(const phone of [a,b]){
+    assert.deepEqual((await phone.p.evaluate(()=>globalThis.probe.status())).problems,[])
+    await phone.p.close()
+  }
+  console.log('Matchmaking: cancel doubles, private ranked opt-in, both confirm, withdrawal, 11-point singles, Elo and independent doubles ratings OK')
+}
+
 async function cloudSession() {
   const port=await run('dist/cloudrun/server.cjs',/端口 (\d+)/)
   const base='http://127.0.0.1:'+port
   assert.equal(await (await fetch(base+'/healthz')).text(),'ok')
   assert.equal((await fetch(base+'/healthz')).headers.get('x-badminton-records'),'memory')
+  await arenaSession(port)
   await recordSession(port,device)
   const a=await device(port,'home'), b=await device(port,'away')
   await a.choose('好友对战','双打  2V2','5 分')
-  await a.wait('V0.4.1')
+  await a.wait('V0.5.0')
   await b.choose('对战设置','操作设置','45 帧','完成','完成')
   await a.capture('create')
   await a.edit('设置昵称','<script>')
@@ -297,6 +399,7 @@ async function previewWindow(port) {
     await wait(text)
     await p.touchscreen.tap(...await p.evaluate(label=>globalThis.buttons[label],text))
   }
+  await click('知道了')
   await click('好友对战')
   return {p,click,wait}
 }

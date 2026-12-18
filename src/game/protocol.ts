@@ -1,20 +1,25 @@
+import type { ArenaMode, QueueState, RankCard, RankReceipt } from './arena'
 import type { Input, Rules, Seat, Skill, State } from './model'
 import type { PackedState } from './frames'
 import type { RecordCommand, RecordData, RecordMode, RecordStatus, WinTotals } from './records'
 
 export const PORT=3789, DISCOVERY_PORT=43789
-export const FRIEND_VERSION='0.4.0'
+export const FRIEND_VERSION='0.5.0'
 export const FRIEND_GRACE_MS=45_000, STAND_IN_MS=75_000
 export const FRIEND_WINDOW_MS=FRIEND_GRACE_MS+STAND_IN_MS
 export type RoomStage='lobby'|'playing'|'ended'
 export type Room = {
   code:string; host:string; rules:Rules; seats:(Seat|null)[]; status:RoomStage
   paused:boolean; waiting:string[]; round:number
+  arena?:ArenaMode; retired?:number; intro?:true
   invite?:string; nicknames?:true; waitSeconds?:number; countdown?:number; countdownBot?:true; standIns?:number[]; epoch?:number
 }
 export type RoomCard = { code:string; title:string; occupied:number; cap:2|4; target:number; address:string }
 export type ServerMessage =
-  | {type:'hello'; addresses:string[]; local:boolean; v:1; online?:true; records?:RecordMode}
+  | {type:'hello'; addresses:string[]; local:boolean; v:1; online?:true; records?:RecordMode; arena?:true}
+  | {type:'queue'; queue:QueueState}
+  | {type:'rank'; card?:RankCard}
+  | {type:'rating'; round:number; change:RankReceipt}
   | {type:'book'; data:RecordData}
   | {type:'settled'; round:number; status:RecordStatus; share?:WinTotals}
   | {type:'list'; rooms:RoomCard[]}
@@ -26,6 +31,10 @@ export type ServerMessage =
   | {type:'left'; text:string}
   | {type:'pong'; sent:number}
 export type Request =
+  | {type:'queue'; mode:ArenaMode; doubles:boolean; compact?:1}
+  | {type:'confirmMatch'; offer:string}
+  | {type:'cancelMatch'}
+  | {type:'rank'}
   | {type:'book'; command:RecordCommand}
   | {type:'browse'}
   | {type:'ping'; sent:number}

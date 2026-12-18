@@ -44,7 +44,7 @@ function consent(p:Paint,x:number,y:number){
   p.icon('trophy',x+523,y+127,52,lime)
   p.text('开启好友房战绩',x+20,y+90,22,white,'left')
   p.text('从下一局起，保存玩家标识、战绩昵称和最近 '+HISTORY_SIZE+' 场记录',x+20,y+123,14,ice,'left',false)
-  p.text('仅统计正常完赛的真人对战，可随时在资料管理中删除',x+20,y+150,14,ice,'left',false)
+  p.text('参加排位时另存积分和赛果，均可在资料管理中删除',x+20,y+150,14,ice,'left',false)
   p.text('战绩昵称',x+4,y+228,15,white,'left')
   alias(p,x+81,y+206)
   p.text('独立于房间昵称，可留空',x+353,y+228,14,ice,'left',false)
@@ -242,7 +242,7 @@ function manage(p:Paint,x:number,y:number){
 function erase(p:Paint,x:number,y:number){
   const b=p.g.book
   p.icon('close',x+300,y+105,46,orange)
-  p.text(b.local?'清空本机练习记录？':'删除个人资料和好友房战绩？',x+300,y+157,22)
+  p.text(b.local?'清空本机练习记录？':'删除资料、好友房战绩和排位积分？',x+300,y+157,22)
   p.text(b.local?'只清除本机单机战绩，不影响好友对战。':'将停止记录并退出榜单，球友的比分会保留，你的名字会隐藏。',x+300,y+204,15,ice)
   p.text('此操作无法撤销',x+300,y+235,15,orange)
   p.button('cancel-erase','取消',x+46,y+285,247,49,true)

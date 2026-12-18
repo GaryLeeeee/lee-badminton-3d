@@ -41,6 +41,8 @@ npm run serve -- --port=4789 --no-discovery
 | --- | --- | --- |
 | 类型与逻辑 | `npm run typecheck`，再执行 `npm test` | 覆盖球路、界线、计分、双打轮转、机器人、房间权限与重连。 |
 | 小游戏和好友房 | `npm run test:wechat`、`npm run test:online` | Chrome 模拟微信接口，验证邀请、断网、倒数、触控、图形恢复、两张榜单与删除。 |
+| 多实例路由 | `npm run test:cluster` | macOS / Linux，使用临时 Redis 及两份服务进程。可用 `REDIS_SERVER` 指定本机程序路径。 |
+| 匹配压测 | `npm run test:load` | 启动独立回环服务，模拟 32 个客户端，验证队列容量、流量、费用预警和停服。 |
 | 战绩存储 | `npm run test:mysql` | 需要本机 MySQL 8 的 `mysqld`，可用 `MYSQLD` 指定路径。使用独立临时目录、Unix 套接字和受限运行账号，关闭 TCP，结束时销毁。 |
 | 真实保位时长 | `LONG_RECONNECT=1 npm test` | 额外运行约 2 分钟，覆盖 21 秒恢复、45 秒代打、51 秒回位和 121 秒超时。 |
 | 浏览器交互 | `npm run test:browser` | 需要本机 Google Chrome 和可用的局域网 IPv4。覆盖本地比赛、同屏键盘、两端及四端同步。 |

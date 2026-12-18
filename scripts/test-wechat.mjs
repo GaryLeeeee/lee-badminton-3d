@@ -46,16 +46,43 @@ async function pageFor(width,height) {
 }
 const capture = (p,name) => p.screenshot({path:output+'/'+name+'.png'})
 async function testWx() {
-  const p = await pageFor(844,390)
-  await bootWx(p,bundle)
+  const p = await pageFor(390,844)
+  await bootWx(p,bundle,page=>page.evaluate(()=>{
+    const g=globalThis.probe
+    Object.assign(g.screen,{windowWidth:390,windowHeight:844,safeArea:undefined})
+  }))
   const status = () => p.evaluate(()=>globalThis.probe.status())
   const check = async (...expected) => {
     const s=await status()
     assert.deepEqual(s.problems,[])
     for (const word of expected) assert.ok(s.labels.includes(word),word+' missing, got '+s.labels.join(' / '))
   }
-  await check('开始比赛','对战设置','单打','双打','蔚蓝海岸','战绩')
   assert.deepEqual((await status()).frameRates,[60])
+  await check('请横屏游玩')
+  assert.equal((await status()).data['feather-announcement-v1'],undefined)
+  await p.setViewportSize({width:844,height:390})
+  await p.evaluate(()=>{
+    const g=globalThis.probe
+    Object.assign(g.screen,{windowWidth:844,windowHeight:390,safeArea:{left:47,right:797,top:0,bottom:369}})
+    g.fire('WindowResize');g.step()
+  })
+  const first=await status(), version=first.data['feather-announcement-v1']
+  assert.match(version,/^\d+\.\d+\.\d+$/)
+  await check('更新公告','V'+version,'知道了')
+  if(version==='0.5.0')assert.ok(first.labels.some(text=>text.includes('单打、双打均改为 11 分制')))
+  assert.ok(!first.labels.some(label=>/较新版本|更早版本|历史版本|^\s*\d+\s*\/\s*\d+\s*$/.test(label)))
+  await capture(p,'wx-announcement')
+  await p.evaluate(()=>{const g=globalThis.probe;g.tap(220,310);g.tap(620,310)})
+  assert.deepEqual((await status()).labels,first.labels,'no history navigation on either side of the button')
+  await p.evaluate(()=>{
+    const g=globalThis.probe
+    g.choose('知道了');g.fire('Hide');g.fire('Show');g.step()
+    g.choose('公告')
+  })
+  assert.deepEqual((await status()).labels,first.labels)
+  await p.evaluate(()=>globalThis.probe.choose('知道了'))
+  await check('开始比赛','对战设置','单打','双打','蔚蓝海岸','战绩','公告')
+  assert.deepEqual((await status()).frameRates,[60,60])
   await capture(p,'wx-home')
   await p.evaluate(()=>{
     const g=globalThis.probe
@@ -172,17 +199,19 @@ async function testWx() {
   await check('点击右侧「发球」','00:00','单打 · 5 分')
   console.log('WeChat bundle: no DOM, safe area, lineup, multi-touch, serve, controls, pause, resize, full match and replay OK')
   await p.close()
+  return version
 }
 
-async function touchSettings() {
+async function touchSettings(version) {
   const p=await pageFor(844,390)
-  await bootWx(p,bundle,page=>page.evaluate(()=>{
+  await bootWx(p,bundle,page=>page.evaluate(version=>{
+    globalThis.hostArgs[0].setStorageSync('feather-announcement-v1',version)
     globalThis.hostArgs[0].setStorageSync('badminton.touch.v1',{haptics:true,frameRate:30})
     globalThis.hostArgs[0].getDeviceBenchmarkInfo=({success})=>success({modelLevel:3})
     // The native bridge has no DOM listeners. The browser test has to allow
     // the underlying GPU to restore while the game observes the GL state.
     document.querySelector('canvas').addEventListener('webglcontextlost',e=>e.preventDefault())
-  }))
+  },version))
   const check=async (...words)=>{
     const {labels,problems}=await p.evaluate(()=>globalThis.probe.status())
     assert.deepEqual(problems,[])
@@ -251,7 +280,7 @@ async function touchSettings() {
   console.log('Touch options: mirrored controls, frame rate, graphics, GPU loss and recovery, notch, tablet and foldable OK')
 }
 
-async function matchFrameRate() {
+async function matchFrameRate(version) {
   const p=await pageFor(890,400)
   await bootWx(p,bundle,page=>page.evaluate(()=>{
     const g=globalThis.probe, wx=globalThis.hostArgs[0]
@@ -259,10 +288,13 @@ async function matchFrameRate() {
     wx.getMenuButtonBoundingClientRect=()=>({left:770,right:862,top:9,bottom:44})
     // An older client may have a missing or unusable preferred-rate API.
     wx.setPreferredFramesPerSecond=()=>{throw Error('unsupported')}
+    wx.setStorageSync('feather-announcement-v1','0.2.0')
     wx.setStorageSync('badminton.touch.v1',{guided:true,frameRate:30})
   }))
+  assert.deepEqual(await p.evaluate(()=>globalThis.probe.status().labels.filter(label=>/^V\d+\./.test(label))),['V'+version])
   await p.evaluate(()=>{
     const g=globalThis.probe
+    g.tap(707,48) // Close without stepping through missed releases.
     g.choose('开始比赛')
     g.tap(735,33) // extra system game icon, to the left of the reported capsule
     if(!g.status().labels.includes('发球'))throw Error('System controls overlap the pause button')
@@ -295,10 +327,12 @@ async function matchFrameRate() {
   console.log('Actual WebGL draws over 24 callbacks at 120 Hz:',result.counts,'for 30/45/60 FPS with no native cap')
 }
 
-async function browserPreview() {
+async function browserPreview(version) {
   const p=await pageFor(740,360)
   await p.goto(pathToFileURL('dist/touch.html').href)
   const tap=async(x,y)=>{await p.touchscreen.tap(x,y);await p.waitForTimeout(150)}
+  await tap(370,303)
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('feather-announcement-v1'))),version)
   await tap(246,174)
   const prefs=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('badminton.touch.v1')||'{}'))
   assert.equal((await prefs()).rules.doubles,true)
@@ -314,10 +348,10 @@ async function browserPreview() {
   console.log('Browser touch preview: live pointer events and persisted settings OK')
 }
 try {
-  await testWx()
-  await touchSettings()
-  await matchFrameRate()
-  await browserPreview()
+  const version=await testWx()
+  await touchSettings(version)
+  await matchFrameRate(version)
+  await browserPreview(version)
   assert.deepEqual(errors,[])
 } finally {
   if(errors.length)console.error(errors)

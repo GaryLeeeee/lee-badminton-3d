@@ -1,10 +1,9 @@
 import { skills, teamOf, venues } from '../game/model'
 import { canStart, STAND_IN_MS, type Room } from '../game/protocol'
+import { clientVersion } from './announcements'
 import type { Action } from './layout'
 import { ice, ink, lime, white, type Paint } from './paint'
 
-// Client-only updates can use the existing V0.4.0 room service.
-const CLIENT_VERSION='0.4.1'
 const blue='#77d9ff', orange='#ffb179'
 function inactive(p:Paint,label:string,x:number,y:number,w:number) {
   p.rect(x,y,w,43,12,'#102b49','#355572')
@@ -26,7 +25,7 @@ function selector(p:Paint, x:number, y:number, options:[Action,string][], select
 
 export function friends(p:Paint) {
   const {g}=p, {rules}=g.prefs, net=g.net
-  const {x,y}=p.panel(608,364,'好友对战','V'+CLIENT_VERSION,'back')
+  const {x,y}=p.panel(608,364,'好友对战','V'+clientVersion,'back')
   const left=x+23, right=x+325
   if(g.canRename){
     const name=g.prefs.nickname
@@ -172,7 +171,7 @@ export function lobby(p:Paint) {
 export function confirmInvite(p:Paint) {
   const {x,y}=p.panel(408,190,'收到好友邀请','INVITATION')
   p.text('加入房间 '+p.g.invitation!.code+' ？',x+204,y+73,19,lime)
-  p.text(p.g.match?'将结束当前单机进度，再尝试加入':'将退出当前房间，再尝试加入',x+204,y+102,15,ice)
+  p.text(p.g.net.room?.arena==='ranked'&&p.g.net.room.status==='playing'?'退出当前排位将判负并扣 16 分':p.g.match?'将结束当前单机进度，再尝试加入':p.g.net.queue?'将取消本次匹配，再尝试加入':'将退出当前房间，再尝试加入',x+204,y+102,15,ice)
   p.button('decline','留在这里',x+22,y+126,171,43)
   p.button('accept','加入房间',x+211,y+126,175,43,true,'next')
 }
@@ -188,13 +187,16 @@ export function waiting(p:Paint) {
     p.text(room.countdown,x,y+2,78,lime)
     p.rect(x-119,y+85,238,39,20,'rgba(6,29,54,.93)')
     p.icon(room.countdownBot?'double':'check',x-96,y+104,18,lime)
-    const text=room.countdownBot?'机器人代打 · 即将继续':p.g.returned?'已回原位 · 由你操作':'球友已重连 · 即将继续'
+    const text=room.intro?(room.arena==='ranked'?'排位赛':'快速匹配')+' · 即将开赛':room.countdownBot?'机器人代打 · 即将继续':p.g.returned?'已回原位 · 由你操作':'球友已重连 · 即将继续'
     p.text(text,x+12,y+105,16)
     return
   }
   const {x,y}=p.panel(366,176,p.g.waiting,'')
   let hint='连接恢复后将自动回到房间'
-  if(room?.status==='playing'&&!room.invite)hint='旧版服务保位时间较短，请尽快恢复连接'
+  if(room?.arena&&room.status==='playing'){
+    const who=busy?'自己':room.waiting.join('、')
+    hint=who+'掉线，剩余 '+(busy?secondsLeft:room.waitSeconds??0)+' 秒，超时判负'
+  }else if(room?.status==='playing'&&!room.invite)hint='旧版服务保位时间较短，请尽快恢复连接'
   else if(busy&&room?.status==='playing'){
     const grace=secondsLeft-STAND_IN_MS/1000
     hint=grace>0?'保位剩余约 '+grace+' 秒，重连后倒数 3 秒':'可能已由机器人代打，还可尝试回位 '+secondsLeft+' 秒'
@@ -203,5 +205,6 @@ export function waiting(p:Paint) {
     hint='为'+name+'保位 '+room.waitSeconds+' 秒，超时后由机器人代打'
   }else if(room?.paused&&!busy)hint='房主继续后即可回到球场'
   p.text(hint,x+183,y+81,15,ice,'center',true,336)
-  p.button('leave',busy?'放弃重连并退出':'离开房间',x+78,y+111,210,44,false,'back')
+  if(room?.arena==='ranked')p.text('请保持连接，退赛将扣 16 分',x+183,y+131,15,lime)
+  else p.button('leave',busy?'放弃重连并退出':'离开房间',x+78,y+111,210,44,false,'back')
 }

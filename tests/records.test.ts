@@ -206,6 +206,47 @@ test('four players — stable aliases, paging, opposite doubles seats and teamma
   await store.close()
 })
 
+async function rankContract(store:RecordStore){
+  const rankings=store.ranking!
+  const keys=[a,b,c,d], id=()=>randomBytes(16).toString('hex')
+  assert.equal(await rankings.rank(a),undefined)
+  for(const key of keys)await store.request(key,{op:'enable',name:'私密昵称',listed:false})
+  const started=Date.now(), game={keys:[a,b],id:id(),doubles:false,started,at:started+50,score:[11,4] as [number,number]}
+  assert.equal((await rankings.award({...game,score:[11,10]})).size,0)
+  assert.equal((await rankings.award({...game,retired:0})).size,0)
+  assert.equal((await rankings.award({...game,retired:0,score:[-1,2]})).size,0)
+  assert.equal((await rankings.award({...game,keys:[a,a]})).size,0)
+  assert.equal((await rankings.award({...game,started:1})).size,0)
+  const awards=await Promise.all([rankings.award(game),rankings.award(game)])
+  assert.deepEqual(awards[0],awards[1])
+  assert.deepEqual(awards[0].get(a),{reason:'win',points:1016,delta:16})
+  assert.equal((await rankings.rank(b))!.singles.games,1)
+  const settled=await Promise.all([1,2].map(i=>rankings.award({...game,id:id(),at:game.at+i})))
+  assert.equal(settled.filter(r=>r.get(b)?.reason==='repeat').length,1)
+  assert.equal((await rankings.rank(a))!.singles.wins,2)
+  assert.equal((await rankings.award({...game,id:id(),at:game.at+31*60000})).get(b)?.reason,'loss')
+  const doubles={...game,doubles:true,keys,id:id()}
+  const first=await rankings.award(doubles)
+  assert.deepEqual([...first.values()].map(r=>r.delta),[16,-16,16,-16])
+  const quit=await rankings.award({...doubles,id:id(),at:game.at+10,score:[3,1],retired:2})
+  assert.deepEqual([...quit.values()].map(r=>r.delta),[0,0,-16,0])
+  assert.equal((await rankings.rank(c))!.doubles.games,2)
+  assert.equal((await rankings.rank(a))!.doubles.games,1)
+  assert.equal((await rankings.rank(a))!.doubles.recent[0].reason,'void')
+  assert.doesNotMatch(JSON.stringify(await rankings.rank(a)),/私密昵称|a{64}|match_id|user_key/)
+  assert.deepEqual((await store.request(a,{op:'read'})).history,[])
+  for(let i=0;i<101;i++)await rankings.award({...game,id:id(),at:game.at+32*60000+i})
+  assert.equal((await rankings.rank(a))!.singles.recent.length,5)
+  await store.request(c,{op:'delete'})
+  assert.equal((await rankings.award({...doubles,id:id()})).size,0)
+  assert.equal(await rankings.rank(c),undefined)
+  for(const key of keys)await store.request(key,{op:'delete'})
+}
+test('ranked storage — isolation, consent, Elo, repeat limit, withdrawal, retention and deletion',async()=>{
+  const store=new MemoryRecords()
+  try{await rankContract(store)}finally{await store.close()}
+})
+
 // Only the isolated, networking-disabled server started by scripts/test-mysql.mjs.
 const dir=process.env.FEATHER_MYSQL_TEST_DIR
 if(dir)test('MySQL 8 — schema, store contract, orphan cleanup and rollback',async()=>{
@@ -218,7 +259,15 @@ if(dir)test('MySQL 8 — schema, store contract, orphan cleanup and rollback',as
     const database='test_'+randomBytes(6).toString('hex')
     await admin.query('CREATE DATABASE '+database+'; USE '+database)
     const schema=readFileSync('cloudrun/schema.sql','utf8')
-    for(let i=0;i<2;i++)await admin.query(schema)
+    const upgrade=readFileSync('cloudrun/upgrade-0.5.0.sql','utf8')
+    const previous=schema.slice(0,schema.indexOf('-- Both tables'))
+    assert.equal(schema.slice(previous.length),upgrade.slice(upgrade.indexOf('\n')+1))
+    await admin.query(previous)
+    await admin.query('INSERT INTO game_user (user_key,nickname,enabled_ms) VALUES (?,?,1)',[a,'老玩家'])
+    for(let i=0;i<2;i++)await admin.query(upgrade)
+    await admin.query(schema)
+    assert.equal((await admin.query<RowDataPacket[]>('SELECT nickname FROM game_user'))[0][0].nickname,'老玩家')
+    await admin.query('DELETE FROM game_user')
     const user='player_'+randomBytes(6).toString('hex'), password=randomBytes(18).toString('hex')
     await admin.query("CREATE USER ?@'localhost' IDENTIFIED BY ?",[user,password])
     await admin.query("GRANT SELECT,INSERT,UPDATE,DELETE ON ??.* TO ?@'localhost'",[database,user])
@@ -226,8 +275,9 @@ if(dir)test('MySQL 8 — schema, store contract, orphan cleanup and rollback',as
     const store=new MysqlRecords(app)
     try{
       await contract(store)
+      await rankContract(store)
       const count=async(table:string)=>(await admin.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM '+table))[0][0].n
-      for(const table of ['game_match','game_user','game_match_player']) assert.equal(await count(table),0)
+      for(const table of ['game_match','game_user','game_match_player','game_rank','game_rank_event']) assert.equal(await count(table),0)
       for(const key of [a,b])await store.request(key,{op:'enable',listed:true,name:'回滚'})
       const broken=result()
       broken.players[1].slot=0
@@ -235,8 +285,24 @@ if(dir)test('MySQL 8 — schema, store contract, orphan cleanup and rollback',as
       assert.equal(await count('game_match'),0)
       assert.equal(await count('game_match_player'),0)
       await store.settle(result())
+      const game={id:randomBytes(16).toString('hex'),keys:[a,b],started:Date.now(),at:Date.now(),doubles:false,score:[11,8] as [number,number]}
+      // Force the second event to fail after its teammate's insert. No partial
+      // points, history, or failed write should survive the transaction.
+      await admin.query(`CREATE TRIGGER reject_second BEFORE INSERT ON game_rank_event FOR EACH ROW
+        BEGIN IF NEW.user_key='${b}' THEN SIGNAL SQLSTATE '23000' SET MYSQL_ERRNO=1062; END IF; END`)
+      await assert.rejects(store.award(game))
+      assert.equal(await count('game_rank'),0)
+      assert.equal(await count('game_rank_event'),0)
+      await admin.query('DROP TRIGGER reject_second')
+      await store.award(game)
       const reopened=new MysqlRecords(app)
-      try{assert.equal((await reopened.request(a,{op:'read'})).history.length,1)}finally{await reopened.close()}
+      try{
+        assert.equal((await reopened.request(a,{op:'read'})).history.length,1)
+        assert.equal((await reopened.rank(a))!.singles.points,1016)
+        assert.equal((await reopened.rank(b))!.singles.points,984)
+        await reopened.award(game)
+        assert.equal((await reopened.rank(b))!.singles.games,1)
+      }finally{await reopened.close()}
     }finally{await store.close()}
   }finally{await admin.end()}
 })

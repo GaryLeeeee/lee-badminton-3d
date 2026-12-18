@@ -1,3 +1,4 @@
+import { MemoryRanking, type RankingStore } from './rating'
 import { teamOf, type Rules } from '../game/model'
 import { nickname } from '../game/nickname'
 import { isFinalScore, type Match } from '../game/sim'
@@ -13,6 +14,7 @@ export type Aggregate={key:string;name:string;games:number;wins:number}
 export type Settlement=Map<string,WinTotals|undefined>
 export interface RecordStore {
   mode:RecordMode
+  readonly ranking?:RankingStore
   request(owner:string,command:RecordCommand):Promise<RecordData>
   settle(match:FinishedMatch):Promise<Settlement>
   close():Promise<void>
@@ -86,6 +88,7 @@ export function makeBook(owner:string,profile:RecordProfile, games:FinishedMatch
 // A temporary store for local previews and explicitly selected trial servers.
 export class MemoryRecords implements RecordStore {
   readonly mode='memory'
+  readonly ranking=new MemoryRanking(key=>this.people.get(key)?.since)
   private people=new Map<string,RecordProfile & {since:number;games:FinishedMatch[]}>()
   private matches=new Map<string,FinishedMatch>()
   private remove(player:string,game:FinishedMatch){
@@ -97,6 +100,7 @@ export class MemoryRecords implements RecordStore {
     if(command.op==='delete'){
       if(member)for(const game of member.games)this.remove(owner,game)
       this.people.delete(owner)
+      this.ranking.remove(owner)
       return emptyBook()
     }
     if(command.op==='enable'&&!member){
@@ -142,5 +146,5 @@ export class MemoryRecords implements RecordStore {
     }
     return this.saved(players)
   }
-  async close(){this.matches.clear();this.people.clear()}
+  async close(){this.matches.clear();this.people.clear();this.ranking.clear()}
 }

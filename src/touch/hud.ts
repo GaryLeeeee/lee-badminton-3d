@@ -27,6 +27,11 @@ function scoreboard(p: Paint, s: State) {
     p.rect(pingX,y+8,76,26,13,glass)
     p.dot(pingX+12,y+21,3,net.ping>160?'#ffae77':lime)
     p.text(net.ping<0?'联机':net.ping+' ms',pingX+43,y+22,12,white)
+    if(net.room.arena){
+      p.rect(x+154,y+50,106,26,13,glass)
+      p.icon(net.room.arena==='ranked'?'trophy':'dash',x+171,y+63,15,lime)
+      p.text(net.room.arena==='ranked'?'排位赛':'快速匹配',x+218,y+64,13,white)
+    }
     if(net.room.standIns?.length){
       const sides=new Set(net.room.standIns.map(teamOf))
       const side=sides.size>1?'双方':sides.has(team)?'队友':'对方'

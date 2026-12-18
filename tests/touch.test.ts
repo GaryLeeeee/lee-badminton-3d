@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { STEP } from '../src/game/model'
 import { Match } from '../src/game/sim'
 import { TouchGame } from '../src/touch/game'
+import { announcementKey, clientVersion } from '../src/touch/announcements'
 import { Layout, direction, type Control, type Target } from '../src/touch/layout'
 import { preferenceKey } from '../src/touch/preferences'
 import { nickname, nicknameHint } from '../src/game/nickname'
@@ -27,6 +28,88 @@ function pad(action: Control, id: number, dx=0, dy=0) {
 function advance(g:TouchGame,frames:number) {
   for(let i=0;i<frames;i++)g.advance(STEP)
 }
+
+test('launch shows just the latest announcement once, independently of preferences and other players',()=>{
+  for(const previous of [undefined, '0.1.0', '0.4.1', 'broken', {version:clientVersion}]) {
+    const {host,saved}=fixture()
+    saved.set(announcementKey,previous)
+    saved.set(preferenceKey,{sound:false})
+    const game=new TouchGame(host)
+    game.launch({})
+    assert.equal(game.page,'announcements')
+    assert.equal(saved.get(announcementKey),previous,'no write until the announcement is drawn')
+    game.announcementShown()
+    assert.equal(saved.get(announcementKey),clientVersion)
+    game.act('back')
+    assert.equal(game.page,'home')
+    const reopened=new TouchGame(host)
+    reopened.launch()
+    assert.equal(reopened.page,'home')
+    assert.equal(reopened.prefs.sound,false)
+    assert.deepEqual(saved.get(preferenceKey),{sound:false})
+  }
+})
+
+test('reopening the current announcement does not write twice or activate buttons behind it',()=>{
+  const {host,saved}=fixture()
+  let writes=0
+  const game=new TouchGame({...host,save(key,value){writes++;host.save(key,value)}})
+  game.launch()
+  game.announcementShown()
+  game.act('play')
+  assert.equal(game.match,undefined)
+  game.act('back')
+  game.act('announcements')
+  assert.equal(game.page,'announcements')
+  game.announcementShown()
+  assert.equal(writes,1)
+  assert.equal(saved.get(announcementKey),clientVersion)
+  game.act('back')
+  game.act('play')
+  assert.ok(game.match)
+})
+
+test('a rollback cannot show an old announcement or replace a later seen version',()=>{
+  const {host,saved}=fixture()
+  saved.set(announcementKey,'0.10.0')
+  const game=new TouchGame(host)
+  game.launch()
+  assert.equal(game.page,'home')
+  game.act('announcements')
+  game.announcementShown()
+  assert.equal(saved.get(announcementKey),'0.10.0')
+})
+
+test('invitations take priority and do not consume an unseen announcement',()=>{
+  const {game,host,saved}=fixture()
+  game.launch({room:'123456',invite:'a'.repeat(16)})
+  assert.equal(game.page,'friends')
+  assert.equal(game.announcementUnread,true)
+  game.act('back')
+  assert.equal(game.page,'home')
+  assert.equal(saved.has(announcementKey),false)
+  const next=new TouchGame(host)
+  next.launch()
+  assert.equal(next.page,'announcements')
+  next.openInvite({room:'123456',invite:'b'.repeat(16)})
+  assert.equal(next.page,'friends')
+  assert.equal(saved.has(announcementKey),false)
+  next.act('back');next.act('announcements');next.announcementShown()
+  assert.equal(next.announcementUnread,false)
+  assert.equal(saved.get(announcementKey),clientVersion)
+})
+
+test('unavailable storage leaves the announcement dismissible for this session',()=>{
+  const unavailable=()=>{throw Error('storage unavailable')}
+  const game=new TouchGame({read:unavailable,save:unavailable})
+  game.launch()
+  game.announcementShown()
+  game.act('back')
+  game.launch()
+  assert.equal(game.page,'home')
+  game.act('play')
+  assert.ok(game.match)
+})
 
 test('friend names are optional, validated locally and saved without changing solo play',async()=>{
   const {host,saved}=fixture()

@@ -8,7 +8,7 @@ type Color = string | CanvasGradient
 type Align = 'center' | 'left' | 'right'
 export type Icon = 'back' | 'next' | 'close' | 'sound' | 'muted' | 'play' | 'pause' | 'settings' | 'edit' |
   'help' | 'single' | 'double' | 'sun' | 'sunset' | 'moon' | 'home' | 'restart' | 'check' |
-  'auto' | 'smash' | 'drop' | 'clear' | 'dash' | 'feather' | 'trophy'
+  'auto' | 'smash' | 'drop' | 'clear' | 'dash' | 'feather' | 'trophy' | 'megaphone'
 
 export class Paint {
   targets: Target[] = []
@@ -75,6 +75,11 @@ export class Paint {
         this.rect(-6.6,-7.5,4.5,15,1.3,col); this.rect(2.1,-7.5,4.5,15,1.3,col); break
       case 'play': fill([-6,-9,9,0,-6,9]); break
       case 'check': stroke([-8,0,-2,6,9,-7], 3); break
+      case 'megaphone':
+        fill([-10,-4,-5,-4,5,-9,5,7,-5,3,-10,3])
+        stroke([-7,3,-5,9,-2,9,-3.5,3],1.9)
+        stroke([8,-1,11,-1],1.8); stroke([8,-5,10,-7],1.8); stroke([8,3,10,5],1.8)
+        break
       case 'sound': case 'muted':
         fill([-10,-4,-6,-4,0,-9,0,9,-6,4,-10,4])
         if (which === 'muted') { stroke([4,-3,10,3]); stroke([4,3,10,-3]) }

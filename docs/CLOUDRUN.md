@@ -1,8 +1,8 @@
-# 微信云托管接入 · V0.4.0
+# 微信云托管接入 · V0.5.0
 
 当前交付包含微信小游戏代码和 Node.js 房间服务。未配置环境时可玩单机，也可在同一台电脑模拟联机。部署包只包含服务端。
 
-**从 V0.3.0 升级**时，先按[战绩接入](RECORDS.md)选择存储。默认关闭好友房战绩，临时测试设 `RECORDS_DRIVER=memory`，持久化使用 MySQL 8。等房间清空后更新原服务，保留原运行变量、端口和单实例配置，再更新小游戏。检查 `/healthz` 返回 `ok`，`X-Badminton-Version` 为 `0.4.0`，`X-Badminton-Records` 为预期模式。数据库读写另用游戏内的战绩页验证。
+**从 V0.4.x 升级**时，现有 MySQL 在原库执行 [upgrade-0.5.0.sql](../cloudrun/upgrade-0.5.0.sql)。等房间清空后更新原服务，保留运行变量、端口和单实例配置，再更新小游戏。检查 `/healthz` 返回 `ok`，`X-Badminton-Version` 为 `0.5.0`，`X-Badminton-Records` 为预期模式。首次建库见[战绩接入](RECORDS.md)。
 
 ## 先在本机试玩
 
@@ -20,7 +20,7 @@ npm run dev:online
 1. 用小游戏管理员账号进入[微信云托管](https://cloud.weixin.qq.com/cloudrun)，创建或选择同一 AppID 下的环境，记下环境 ID。云托管按量计费。
 2. 新建服务 `badminton`，**关闭公网访问**。在服务运行配置中添加环境变量 `WECHAT_APPID`，值为该小游戏的 AppID。无需 AppSecret。
 3. 在「部署发布」手动上传随附的云托管 ZIP，或运行 `npm run build:cloud` 后上传 `dist/badminton-cloudrun.zip`。构建目录选压缩包根目录，使用根目录的 `Dockerfile`，监听端口 `8080`。可用 `GET /healthz` 检查，正常返回 `ok`。
-4. **最大副本数设为 1**，同一时间只让一个服务版本接收流量。内测期间建议最小副本数也设为 1，常驻会产生费用。每个实例最多 8 个房间，房间和比分保存在内存中。重启、缩容到零或切换版本会结束当前比赛。
+4. **默认最大副本数设为 1**，同一时间只让一个服务版本接收流量。内测期间建议最小副本数也设为 1，常驻会产生费用。每个实例最多 8 个房间，房间和比分保存在内存中。开启多实例前先配置[Redis 路由和发布排空](ARENA.md)。实例退出后无法恢复其内存中的比赛。
 
 [官方部署发布](https://developers.weixin.qq.com/minigame/dev/wxcloudrun/src/guide/service/online.html) · [服务设置](https://developers.weixin.qq.com/minigame/dev/wxcloudrun/src/guide/service/pipeline.html) · [计费](https://developers.weixin.qq.com/minigame/dev/wxcloudrun/src/Billing/)
 
@@ -41,5 +41,5 @@ npm run dev:online
 
 - 两个体验账号分别使用 Wi-Fi 和移动网络，用邀请卡片和房间码各入房一次。试试同名、改名和换队，核对双方看到的名字。对战时分别断网约 20 秒和 55 秒，检查双方倒数、代打提示、原昵称和击球控制是否恢复。再测超过 2 分钟和主动退出。
 - 微信使用 [connectContainer](https://developers.weixin.qq.com/minigame/dev/wxcloudrun/src/development/websocket/miniprogram.html) 连接 `/play`，该接口要求基础库 2.21.1 或以上。服务校验微信网关提供的 AppID、OpenID。身份缺失或不匹配时拒绝连接。核对环境、服务名、运行变量及基础库。iOS「高性能+」下如缺少身份，请改用普通模式验证。
-- 建房、入房、恢复对局时连接。战绩查询和修改另用短连接。服务用身份摘要校验会话和限流。重连令牌只驻留内存。微信本机 `feather-room-v1` 仅记录房间码、临时座位 ID 和时间，离房时清除，过期记录在下次启动时丢弃。分享卡片仅带房间码和房间随机标识。不要记录网关请求头。
+- 建房、入房、排队和恢复对局时连接。战绩查询、修改和排位积分读取另用短连接。服务用身份摘要校验会话和限流。重连令牌只驻留内存。微信本机 `feather-room-v1` 仅记录房间码、临时座位 ID 和时间，离房时清除，过期记录在下次启动时丢弃。分享卡片仅带房间码和房间随机标识。不要记录网关请求头。
 - `npm run test:online` 使用 Chrome 模拟微信网关，连接本地部署程序。云端发布和跨网真机效果需独立验证。正式公开前按[联机游戏备案要求](https://developers.weixin.qq.com/minigame/introduction/guide/nrjs.html)和实际数据处理情况申报。

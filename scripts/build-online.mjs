@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 
 const preview = process.argv.includes('--preview')
 const out = 'dist/cloudrun'
-const files = ['Dockerfile','server.cjs','LICENSES.txt','schema.sql']
+const files = ['Dockerfile','server.cjs','LICENSES.txt','schema.sql','upgrade-0.5.0.sql']
 if (!preview) mkdirSync(out, {recursive:true})
 const buildResult=await build({
   entryPoints:[preview ? 'src/server/preview.ts' : 'src/server/cloud.ts'],
@@ -14,12 +14,14 @@ const buildResult=await build({
 })
 if (!preview) {
   copyFileSync('cloudrun/Dockerfile',out+'/Dockerfile')
-  copyFileSync('cloudrun/schema.sql',out+'/schema.sql')
+  for(const file of files.filter(f=>f.endsWith('.sql'))) copyFileSync('cloudrun/'+file,out+'/'+file)
   const modules=new Set(Object.keys(buildResult.metafile.inputs).map(file=>
     file.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean))
   const notices=[...modules].sort().map(name=>{
     const base='node_modules/'+name
     const license=readdirSync(base).find(file=>/^licen[cs]e(\.(md|txt))?$/i.test(file))
+    // @redis/client 5.12.5 omits its upstream MIT text from the npm tarball.
+    if(!license&&name==='@redis/client')return name+'\n'+readFileSync('cloudrun/node-redis.LICENSE','utf8')
     if(!license)throw Error('License missing for '+name)
     return name+'\n'+readFileSync(base+'/'+license,'utf8')
   })

@@ -7,7 +7,8 @@ import { Layout, type Target } from './layout'
 import { TouchGame } from './game'
 import { FramePacer, MobileQuality } from './quality'
 import { Paint, ink, lime } from './paint'
-import { home, settings, controls, tutorial, pauseMenu, confirmExit, results } from './menus'
+import { home, announcementPanel, settings, controls, tutorial, pauseMenu, confirmExit, results } from './menus'
+import { arena } from './arena'
 import { records } from './records'
 import { playing } from './hud'
 import { friends, lobby, waiting, confirmInvite } from './rooms'
@@ -68,6 +69,7 @@ class Overlay {
     this.social.position.set((x+w/2-f.x)*2/f.w-1,1-(y+h/2-f.y)*2/f.h,0)
   }
   draw(stage: Stage, g: TouchGame, layout: Layout, now: number) {
+    let drewAnnouncement = false
     if (this.revision !== g.revision || (g.page === 'playing' && now - this.last >= 30)) {
       this.last = now; this.revision = g.revision
       const canvas = this.surface, c = canvas.getContext('2d')!
@@ -85,6 +87,8 @@ class Overlay {
       else if (g.waiting) waiting(p)
       else switch (g.page) {
         case 'home': home(p); break
+        case 'announcements': announcementPanel(p); drewAnnouncement = true; break
+        case 'arena': arena(p); break
         case 'records': records(p); break
         case 'friends': friends(p); break
         case 'lobby': lobby(p); break
@@ -106,6 +110,7 @@ class Overlay {
     renderer.autoClear = false
     renderer.render(this.scene,this.camera)
     renderer.autoClear = true
+    if (drewAnnouncement) g.announcementShown()
   }
   dispose() {
     this.social?.material.map?.dispose();this.social?.material.dispose()
@@ -122,8 +127,7 @@ export function mountTouch(host: TouchHost) {
     innerWidth: layout.screen.width, innerHeight: layout.screen.height,
     devicePixelRatio: layout.screen.pixelRatio, compact: true
   }
-  game.recover()
-  game.openInvite(host.launch?.())
+  game.launch(host.launch?.())
   const quality=new MobileQuality(prefs)
   const pacer=new FramePacer()
   let nativeRate=false
@@ -187,6 +191,7 @@ export function mountTouch(host: TouchHost) {
     const now = Date.now()
     game.net.tick(now)
     game.book.tick(now)
+    game.arena.tick(now)
     if(video.quality!==quality.level){
       video.quality=quality.level;video.fx=quality.level!==0
       stage.resize();overlay.resize(layout,quality.level===0);previousRevision=-1
@@ -284,6 +289,6 @@ export function mountTouch(host: TouchHost) {
   return () => {
     display.removeEventListener('webglcontextlost',contextLost)
     display.removeEventListener('webglcontextrestored',contextRestored)
-    running=false; game.book.close(); game.net.leave(); host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
+    running=false; game.net.leave(); game.book.close(); game.arena.close(); host.cancelFrame(frame); unlisten(); overlay.dispose(); stage.renderer.dispose(); sound.dispose()
   }
 }

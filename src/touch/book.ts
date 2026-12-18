@@ -122,7 +122,7 @@ export class PlayerBook {
               if(msg.data.profile?.wechat){
                 if(command.op==='wechat')void this.social.sync(summarize(msg.data.history))
               }else if(shared||this.social.published)void this.social.sync()
-              if(command.op==='delete')this.notice='个人资料和好友房战绩已删除'
+              if(command.op==='delete')this.notice='个人资料、好友房战绩和排位积分已删除'
               this.changed()
             }
           }catch{this.fail()}
