@@ -33,11 +33,10 @@ export class TouchGame {
   private input = emptyInput()
   private remainder = 0
   private previous: Page = 'home'
-  private feedbackHits=0
   private editingName=false
   revision = 0
 
-  constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'social' | 'recovery' | 'share' | 'vibrate' | 'editNickname'>) {
+  constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'social' | 'recovery' | 'share' | 'editNickname'>) {
     this.prefs = readPreferences(host)
     this.book = new PlayerBook(host,()=>this.revision++)
     this.net = new FriendClient(host.rooms, event => this.onNetwork(event),host.recovery,
@@ -117,7 +116,6 @@ export class TouchGame {
       this.revision++
     }
   }
-  get canVibrate(){return !!this.host.vibrate}
   get waiting() {
     const {room,status} = this.net
     if (!room) return ''
@@ -132,7 +130,6 @@ export class TouchGame {
     const {room,latest} = this.net
     if (event==='frame') {
       if (!latest) return
-      if(!this.frame || this.net.frozen)this.feedbackHits=latest.hits
       if(this.frame&&this.net.frozen){this.frame=latest;this.revision++}
       if (!this.frame) {
         this.frame=latest
@@ -225,7 +222,7 @@ export class TouchGame {
     this.seats = localPlayers(this.prefs)
     this.match = new Match({...this.prefs.rules}, this.seats)
     this.input = {...emptyInput(), assist: this.prefs.assist}
-    this.remainder = this.feedbackHits = 0
+    this.remainder = 0
     this.pageTo('playing')
   }
   pause() {
@@ -277,11 +274,8 @@ export class TouchGame {
       case 'size-0': case 'size-1': case 'size-2': p.controlSize=action==='size-0'?0:action==='size-1'?1:2;break
       case 'graphics-auto': case 'graphics-low': case 'graphics-high':
         p.graphics=action==='graphics-low'?'low':action==='graphics-high'?'high':'auto';break
-      case 'haptics':
-        if(!this.canVibrate)return
-        p.haptics=!p.haptics
-        if(p.haptics)this.vibrate('light')
-        break
+      case 'fps-30': case 'fps-45': case 'fps-60':
+        p.frameRate=action==='fps-30'?30:action==='fps-45'?45:60;break
       case 'guide-done': case 'guide-again': p.guided=action==='guide-done';break
       case 'assist': p.assist = !p.assist; this.input.assist = p.assist; break
       case 'sound': p.sound = !p.sound; break
@@ -314,12 +308,9 @@ export class TouchGame {
     this.input.x = this.stick.dx; this.input.z = this.stick.dz
     this.send()
   }
-  private stroke(hit: Shot | 'dash') {
-    if (hit === 'dash') this.input.dash++
-    else {
-      this.input.hit = hit
-      this.input.seq++
-    }
+  private stroke(hit: Shot) {
+    this.input.hit = hit
+    this.input.seq++
     this.send()
     // The engine buffers the edge. Holding a finger never queues a later return.
     this.input.hit = ''
@@ -328,8 +319,7 @@ export class TouchGame {
     this.stickId = undefined
     this.pressed.clear()
     this.stick = direction(0, 0)
-    this.input = {...emptyInput(), assist: this.prefs.assist,
-      seq:this.frame?this.input.seq:0, dash:this.frame?this.input.dash:0}
+    this.input = {...emptyInput(), assist: this.prefs.assist, seq:this.frame?this.input.seq:0}
     this.match?.release(0)
     this.match?.setInput(0, this.input)
     if (this.frame) this.send()
@@ -339,14 +329,8 @@ export class TouchGame {
     for (const pressed of this.pressed.values()) if (pressed === action) return true
     return false
   }
-  private vibrate(strength:'light'|'medium') {
-    try{this.host.vibrate?.(strength)}catch{ /* Unsupported by some hosts. */ }
-  }
-  private feedback(state:State) {
-    if(this.page!=='playing'||this.waiting)return
-    if(this.prefs.haptics && state.hits>this.feedbackHits && state.last===this.me)this.vibrate(state.flight?.stroke==='smash'?'medium':'light')
-    this.feedbackHits=state.hits
-    if(!this.prefs.guided && state.phase==='point')this.act('guide-done')
+  private finishGuide(state:State) {
+    if(!this.prefs.guided && state.phase==='point' && this.page==='playing' && !this.waiting)this.act('guide-done')
   }
   touch(phase: TouchPhase, contacts: Contact[], layout: Layout, targets: Target[]) {
     if (layout.portrait) return
@@ -392,7 +376,7 @@ export class TouchGame {
   advance(dt: number) {
     if (this.net.room) {
       if (this.frame) this.frame=this.net.sample()
-      if(this.frame)this.feedback(this.frame)
+      if(this.frame)this.finishGuide(this.frame)
       if (this.page==='playing' && !this.net.frozen && Date.now()-this.sentAt>=400) this.send()
       return
     }
@@ -406,6 +390,6 @@ export class TouchGame {
         this.pageTo('result'); break
       }
     }
-    this.feedback(this.match.s)
+    this.finishGuide(this.match.s)
   }
 }

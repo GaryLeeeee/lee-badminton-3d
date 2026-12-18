@@ -163,7 +163,7 @@ export class Paint {
     this.rect(x+22,y+20,4,19,2,lime)
     this.text(title,x+36,y+30,21,white,'left')
     this.text(subtitle,x+36+title.length*21+12,y+32,11,'#8bc0ed','left')
-    if (close) this.round(close,'close',Math.min(x+w-30,this.l.pauseX),y+29,16,'#21496e')
+    if (close) this.round(close,'close',Math.min(x+w-30,this.l.panelCloseX),y+29,16,'#21496e')
     return {x,y,w,h}
   }
 }

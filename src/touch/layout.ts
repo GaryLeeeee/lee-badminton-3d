@@ -1,11 +1,11 @@
 import { clamp, type Shot } from '../game/model'
-import type { Contact, Screen } from './host'
+import type { Contact, FrameRate, Screen } from './host'
 import type { Preferences } from './preferences'
 import type { BookAction } from './book'
 
-export type Control = Shot | 'dash' | 'stick'
+export type Control = Shot | 'stick'
 export type Action = Control | BookAction | 'records' | 'play' | 'home' | 'pause' | 'resume' | 'help' | 'settings' |
-  'controls' | 'right-hand' | 'left-hand' | 'haptics' | 'guide-done' | 'guide-again' |
+  'controls' | 'right-hand' | 'left-hand' | `fps-${FrameRate}` | 'guide-done' | 'guide-again' |
   'graphics-auto' | 'graphics-low' | 'graphics-high' | `size-${0|1|2}` |
   'back' | 'quit' | 'singles' | 'doubles' | 'sound' | 'realHits' | 'assist' | 'cues' | 'camera' |
   'prev' | 'next' | `target-${5|11|21}` | `bot-${number}-${number}` |
@@ -24,7 +24,10 @@ export class Layout {
   readonly w: number
   readonly h: number
   readonly full: Rect
-  readonly pauseX: number
+  // The in-game pause button follows the scoreboard, even when WeChat
+  // reports a capsule rectangle that excludes its extra game icon.
+  readonly pauseX = 15 + 146 + 32
+  readonly panelCloseX: number
   readonly portrait: boolean
   readonly pads: Pad[]
   readonly factor:number
@@ -51,13 +54,13 @@ export class Layout {
     this.full = {x: -this.left / this.scale, y: -this.top / this.scale, w: width / this.scale, h: height / this.scale}
     const capsule = menu && menu.bottom>this.top && menu.left > width * .52 && menu.left < width && menu.top < this.top + 60 * this.scale
     const right = capsule ? (menu.left - this.left) / this.scale : this.w
-    this.pauseX = Math.min(this.w - 35, right - 35)
+    this.panelCloseX = Math.min(this.w - 35, right - 35)
     this.mirrored=!!controls?.leftHanded
     const k=this.factor=[.86,1,1.17][controls?.controlSize??1]
     const pad=(action:Control,right:boolean,edge:number,bottom:number,radius:number):Pad=>({
       action,x:right!==this.mirrored ? this.w-edge*k : edge*k,y:this.h-bottom*k,r:radius*k
     })
-    this.pads = [pad('stick',false,86,82,59),pad('dash',false,171,118,28),
+    this.pads = [pad('stick',false,86,82,59),
       pad('auto',true,76,64,45),pad('clear',true,168,57,32),
       pad('drop',true,152,131,31),pad('smash',true,75,162,34)]
   }

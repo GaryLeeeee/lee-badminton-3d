@@ -250,14 +250,17 @@ test('four touch clients coordinate doubles, team swaps, host pause, resume, hos
   a.tap('clear')
   await until('same rally',()=>peers.every(p=>p.net.latest?.hits===1))
   const m=server.hub.tables.get(code)!.game!
-  // A dash requires movement. On the orange side right should move towards -X.
+  // Right on the orange side moves towards -X without triggering a dash.
   const stick={id:0,x:phone.pads[0].x+46,y:phone.pads[0].y}
   d.game.touch('start',[stick],phone,[])
-  d.tap('dash')
+  await until('orange moves left in world coordinates',()=>m.s.players[3].vx<0)
+  assert.equal(m.controls[3].input.dash,0)
+  d.game.touch('end',[stick],phone,[])
+  // V0.4.0 clients still have the dash button. Preserve their wire contract.
+  d.net.input({...emptyInput(),x:1,dash:1})
   await until('only seat 3 dashes',()=>m.s.players[3].cool>0)
   assert.equal(m.s.players[0].cool,0)
   assert.ok(m.s.players[3].vx<0)
-  d.game.touch('end',[stick],phone,[])
   a.game.act('pause')
   await until('paused for everyone',()=>peers.every(p=>p.net.room?.paused))
   assert.match(b.game.waiting,/暂停/)
@@ -477,7 +480,7 @@ test('a temporary substitute gives control back, including the actual simulation
   assert.equal(b.net.room?.standIns,undefined)
   assert.equal(a.net.latest?.players[0].bot,0)
   const s=structuredClone(table.game!.s)
-  a.tap('dash');a.tap('clear')
+  a.net.input({...emptyInput(),x:1,dash:1});a.tap('clear')
   await until('restored both',()=>!b.net.frozen&&!a.net.frozen)
   assert.deepEqual(table.game!.s.score,s.score)
   assert.equal(table.game!.controls[0].input.dash,0)

@@ -20,18 +20,20 @@ function scoreboard(p: Paint, s: State) {
     if (teamOf(s.serve)===side) p.icon('feather',x+(player?103:80),yy,17,lime)
     p.text(s.score[side],x+132,yy,22,white,'right')
   }
+  const pauseX=p.l.pauseX
+  p.round('pause','pause',pauseX,y+21,20)
   if (net.room) {
-    p.rect(x+154,y,80,25,12,glass)
-    p.dot(x+166,y+12,3,net.ping>160?'#ffae77':lime)
-    p.text(net.ping<0?'联机':net.ping+' ms',x+199,y+13,12,white)
+    const pingX=pauseX+30
+    p.rect(pingX,y+8,76,26,13,glass)
+    p.dot(pingX+12,y+21,3,net.ping>160?'#ffae77':lime)
+    p.text(net.ping<0?'联机':net.ping+' ms',pingX+43,y+22,12,white)
     if(net.room.standIns?.length){
       const sides=new Set(net.room.standIns.map(teamOf))
       const side=sides.size>1?'双方':sides.has(team)?'队友':'对方'
-      p.rect(x+154,y+31,106,25,12,glass)
-      p.text(side+' · 机器人代打',x+207,y+44,12,'#ffbf88')
+      p.rect(x+154,y+50,130,26,13,glass)
+      p.text(side+' · 机器人代打',x+219,y+64,12,'#ffbf88')
     }
   }
-  p.round('pause','pause',p.l.pauseX,33,20)
   if (s.phase==='rally' && s.flight && s.flight.time<.89) {
     p.rect(x,y+92,146,30,10,'rgba(7,30,66,.87)')
     p.text(names[s.flight.stroke],x+12,y+108,13,white,'left')
@@ -104,9 +106,9 @@ function sticks(p: Paint, s: State, ready: boolean) {
       p.dot(xx,yy,r*.29,undefined,down?'#9ac835':'#94bdda',1)
       continue
     }
-    const auto=action==='auto', smash=action==='smash', dash=action==='dash'
+    const auto=action==='auto', smash=action==='smash'
     const serving=s.phase==='serve' && s.serve===p.g.me
-    const title=auto?(serving?'发球':'击球'):smash?'杀球':action==='clear'?'高远':action==='drop'?(serving?'短发':'吊球'):'冲刺'
+    const title=auto?(serving?'发球':'击球'):smash?'杀球':action==='clear'?'高远':serving?'短发':'吊球'
     const bg=auto?lime:smash?'#fb653b':'rgba(7,35,74,.85)'
     const fg=auto?ink:white
     if (ready && auto) {
@@ -115,12 +117,6 @@ function sticks(p: Paint, s: State, ready: boolean) {
     }
     p.dot(x,y+3,r,'rgba(5,22,56,.40)')
     p.dot(x,y,r,down?white:bg,auto?'#efffa0':smash?'#ffd492':'rgba(203,238,255,.86)',1.7)
-    const cool=s.players[p.g.me].cool
-    if (dash && cool>0) {
-      p.dot(x,y,r-2,undefined,lime,3,-Math.PI/2,(1-cool/1.85)*tau-Math.PI/2)
-      p.text(cool.toFixed(1),x,y+1,16,down?ink:white)
-      continue
-    }
     const k=p.l.factor
     p.icon(action,x,y-(auto?12:9)*k,(auto?26:19)*k,down?ink:fg)
     p.text(title,x,y+(auto?14:10)*k,(auto?20:14)*k,down?ink:fg)

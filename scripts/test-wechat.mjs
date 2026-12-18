@@ -21,6 +21,7 @@ assert.equal(card.readUInt32BE(16)*4,card.readUInt32BE(20)*5)
 const bundle = readFileSync('wechat/game/game.js','utf8')
 assert.ok(!/\b(?:eval|new Function)\s*\(/.test(bundle))
 assert.ok(!bundle.includes('touristappid'))
+assert.doesNotMatch(bundle,/vibrateShort|击球振动|击球震动|冲刺/)
 // A headless browser still provides fetch globals even when its DOM is
 // shadowed. Verify that module initializers can reach wx in a JS-only realm.
 let reachedCanvas = false
@@ -54,6 +55,7 @@ async function testWx() {
     for (const word of expected) assert.ok(s.labels.includes(word),word+' missing, got '+s.labels.join(' / '))
   }
   await check('开始比赛','对战设置','单打','双打','蔚蓝海岸','战绩')
+  assert.deepEqual((await status()).frameRates,[60])
   await capture(p,'wx-home')
   await p.evaluate(()=>{
     const g=globalThis.probe
@@ -101,6 +103,8 @@ async function testWx() {
     g.choose('知道了');g.choose('继续比赛')
     g.tap(668,32)
   })
+  await check('杀球','高远')
+  await p.evaluate(()=>globalThis.probe.tap(230,31))
   await check('比赛暂停')
   await p.evaluate(()=>{
     const g=globalThis.probe
@@ -173,6 +177,7 @@ async function testWx() {
 async function touchSettings() {
   const p=await pageFor(844,390)
   await bootWx(p,bundle,page=>page.evaluate(()=>{
+    globalThis.hostArgs[0].setStorageSync('badminton.touch.v1',{haptics:true,frameRate:30})
     globalThis.hostArgs[0].getDeviceBenchmarkInfo=({success})=>success({modelLevel:3})
     // The native bridge has no DOM listeners. The browser test has to allow
     // the underlying GPU to restore while the game observes the GL state.
@@ -186,17 +191,31 @@ async function touchSettings() {
   const choose=(...words)=>p.evaluate(words=>words.forEach(w=>globalThis.probe.choose(w)),words)
   const pixels=()=>p.evaluate(()=>document.querySelector('canvas').width)
   const low=await pixels()
-  await choose('对战设置','操作设置','左手','大','清晰','已关闭')
-  await check('已开启','大','左手','清晰')
+  await choose('对战设置','操作设置','左手','大','清晰','45 帧')
+  await check('比赛帧率','30 帧','45 帧','60 帧','大','左手','清晰')
   assert.ok(await pixels()>low)
   await capture(p,'wx-controls')
   await choose('完成','开始比赛')
   await check('点击左侧「发球」','拖动摇杆移动，松开自动追球')
   await capture(p,'wx-left')
+  await p.evaluate(()=>{
+    const g=globalThis.probe, gl=document.querySelector('canvas').getContext('webgl2')
+    const clear=gl.clear
+    let draws=0
+    gl.clear=function(...args){draws++;return clear.apply(this,args)}
+    // The host has already limited callbacks to 45 FPS. Uneven callbacks
+    // should still render once each, even when some arrive a little early.
+    for(const ms of [17,27,20,24,19,26])g.step(ms)
+    gl.clear=clear
+    if(draws!==6)throw Error('Double throttling: '+draws+' of 6 callbacks rendered')
+  })
   await choose('发球')
   await p.evaluate(()=>{for(let i=0;i<5;i++)globalThis.probe.step(100)})
   const state=await p.evaluate(()=>globalThis.probe.status())
-  assert.deepEqual(state.haptics,['light','light'])
+  assert.deepEqual(state.frameRates,[30,45])
+  assert.equal(state.data['badminton.touch.v1'].frameRate,45)
+  assert.ok(!('haptics' in state.data['badminton.touch.v1']))
+  assert.deepEqual(state.problems,[])
   assert.equal(state.data['badminton.touch.v1'].leftHanded,true)
   await p.evaluate(()=>{
     const g=globalThis.probe
@@ -215,7 +234,7 @@ async function touchSettings() {
   await p.evaluate(()=>globalThis.probe.step())
   await check('继续比赛','比赛暂停')
   await choose('继续比赛')
-  await check('击球','冲刺')
+  await check('击球','高远')
   await capture(p,'wx-restored')
   for(const [width,height,name] of [[718,340,'compact'],[1024,768,'tablet'],[900,820,'fold']]){
     await p.setViewportSize({width,height})
@@ -225,11 +244,55 @@ async function touchSettings() {
       globalThis.hostArgs[0].getMenuButtonBoundingClientRect=()=>({left:width-152,right:width-22,top:5,bottom:38})
       g.fire('WindowResize');g.step()
     },{width,height})
-    await check('击球','杀球','冲刺')
+    await check('击球','杀球','高远')
     await capture(p,'wx-'+name)
   }
   await p.close()
-  console.log('Touch options: mirrored controls, haptics, graphics, GPU loss and recovery, notch, tablet and foldable OK')
+  console.log('Touch options: mirrored controls, frame rate, graphics, GPU loss and recovery, notch, tablet and foldable OK')
+}
+
+async function matchFrameRate() {
+  const p=await pageFor(890,400)
+  await bootWx(p,bundle,page=>page.evaluate(()=>{
+    const g=globalThis.probe, wx=globalThis.hostArgs[0]
+    Object.assign(g.screen,{windowWidth:890,windowHeight:400,safeArea:{left:45,right:845,top:0,bottom:390}})
+    wx.getMenuButtonBoundingClientRect=()=>({left:770,right:862,top:9,bottom:44})
+    // An older client may have a missing or unusable preferred-rate API.
+    wx.setPreferredFramesPerSecond=()=>{throw Error('unsupported')}
+    wx.setStorageSync('badminton.touch.v1',{guided:true,frameRate:30})
+  }))
+  await p.evaluate(()=>{
+    const g=globalThis.probe
+    g.choose('开始比赛')
+    g.tap(735,33) // extra system game icon, to the left of the reported capsule
+    if(!g.status().labels.includes('发球'))throw Error('System controls overlap the pause button')
+  })
+  await capture(p,'wx-patch-serve')
+  await p.evaluate(()=>{
+    const g=globalThis.probe
+    g.tap(238,33);g.choose('操作设置')
+    delete globalThis.hostArgs[0].setPreferredFramesPerSecond
+    g.choose('45 帧')
+  })
+  await capture(p,'wx-patch-fps')
+  const result=await p.evaluate(()=>{
+    const g=globalThis.probe, gl=document.querySelector('canvas').getContext('webgl2')
+    const clear=gl.clear.bind(gl)
+    let draws=0
+    gl.clear=(...args)=>{draws++;clear(...args)}
+    const counts=[]
+    for(const fps of [30,45,60]){
+      g.choose(fps+' 帧');g.choose('完成');g.choose('继续比赛')
+      draws=0
+      for(let i=0;i<24;i++)g.step(1000/120)
+      counts.push(draws)
+      g.tap(238,33);g.choose('操作设置')
+    }
+    return {counts,errors:g.status().problems}
+  })
+  assert.deepEqual(result,{counts:[6,9,12],errors:[]})
+  await p.close()
+  console.log('Actual WebGL draws over 24 callbacks at 120 Hz:',result.counts,'for 30/45/60 FPS with no native cap')
 }
 
 async function browserPreview() {
@@ -253,6 +316,7 @@ async function browserPreview() {
 try {
   await testWx()
   await touchSettings()
+  await matchFrameRate()
   await browserPreview()
   assert.deepEqual(errors,[])
 } finally {

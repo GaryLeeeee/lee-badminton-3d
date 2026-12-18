@@ -105,7 +105,6 @@ const host: TouchHost = {
       fail:reject
     })
   }),
-  vibrate:typeof wx.vibrateShort==='function'?type=>wx.vibrateShort({type,fail:()=>{}}):undefined,
   share:typeof wx.shareAppMessage==='function' ? card=>wx.shareAppMessage(shareOptions(card)) : undefined,
   launch:()=>wx.getLaunchOptionsSync?.()?.query,
   recovery:{
@@ -116,6 +115,11 @@ const host: TouchHost = {
   read: key => wx.getStorageSync(key),
   save: (key,value) => wx.setStorageSync(key,value),
   audio: () => wx.createWebAudioContext?.() as unknown as AudioContext | undefined,
+  setFrameRate(fps) {
+    if(typeof wx.setPreferredFramesPerSecond!=='function')return false
+    wx.setPreferredFramesPerSecond(fps)
+    return true
+  },
   frame: fn => requestAnimationFrame(fn),
   cancelFrame: id => cancelAnimationFrame(id),
   listen,

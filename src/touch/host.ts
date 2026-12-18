@@ -5,6 +5,7 @@ import type { WinTotals } from '../game/records'
 // allocates canvases, dispatches contacts or persists an object.
 export type Contact = { id: number; x: number; y: number }
 export type TouchPhase = 'start' | 'move' | 'end' | 'cancel'
+export type FrameRate = 30 | 45 | 60
 export type Bounds = { left: number; top: number; right: number; bottom: number }
 export type ShareCard = {title:string;query:string}
 export type LaunchQuery = Record<string,unknown>
@@ -38,7 +39,6 @@ export interface TouchHost {
   social?: SocialBoard
   // undefined cancels the edit. An empty value restores an automatic alias.
   editNickname?:(current:string,title?:string)=>Promise<string|undefined>
-  vibrate?:(strength:'light'|'medium')=>void
   recovery?:RecoveryStore
   share?:(card:ShareCard)=>void
   launch?:()=>LaunchQuery|undefined
@@ -49,6 +49,8 @@ export interface TouchHost {
   save(key: string, value: unknown): void
   audio(): AudioContext | undefined
   listen(events: GameEvents): () => void
+  // Return true when the host controls the animation callback frequency.
+  setFrameRate?(fps: FrameRate): boolean
   frame(callback: () => void): number
   cancelFrame(id: number): void
   report(message: string): void

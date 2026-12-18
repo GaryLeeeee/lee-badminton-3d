@@ -110,12 +110,15 @@ test('one multi-touch event applies aim before hitting, edge-triggered shots, in
   advance(g,45)
   assert.equal(m.s.phase,'rally')
   assert.equal(m.s.hits,1)
-  g.touch('start',[pad('dash',2)],phone,[])
+  const oldDash=point(171,phone.h-118,2)
+  g.touch('start',[oldDash],phone,[])
   advance(g,2)
-  assert.ok(m.s.players[0].cool>0)
+  assert.equal(m.s.players[0].cool,0)
+  assert.equal(g.pressed.has(2),false)
+  g.touch('start',[pad('clear',3)],phone,[])
   g.touch('cancel',[pad('stick',0)],phone,[])
   assert.equal(m.controls[0].input.x,0)
-  assert.ok(g.isDown('dash'))
+  assert.ok(g.isDown('clear'))
   g.touch('cancel',[],phone,[])
   assert.equal(g.pressed.size,0)
   assert.equal(g.stick.dz,0)
@@ -174,7 +177,7 @@ test('suspending an incoming rally clears touches without losing the current int
   assert.equal(m.s.chase,0)
   const {tx,tz,think}=m.controls[0]
   assert.ok(tz>0)
-  g.touch('start',[pad('stick',0,38),pad('smash',2),pad('dash',3)],phone,[])
+  g.touch('start',[pad('stick',0,38),pad('smash',2)],phone,[])
   g.pause();g.act('resume')
   const c=m.controls[0]
   assert.deepEqual([c.tx,c.tz,c.think],[tx,tz,think])
@@ -189,7 +192,8 @@ test('menu button and touch pads stay inside the safe area on phone and tablet l
       assert.equal(l.controlAt({id:1,x:pad.x,y:pad.y})?.action,pad.action)
       for(const peer of l.pads) if(peer!==pad) assert.ok(Math.hypot(peer.x-pad.x,peer.y-pad.y)>peer.r+pad.r)
     }
-    if(l.screen.menu)assert.ok((l.pauseX+24)*l.scale+l.left<l.screen.menu.left)
+    assert.ok(l.pauseX-24>161 && l.pauseX+24<l.w/2)
+    if(l.screen.menu)assert.ok((l.panelCloseX+20)*l.scale+l.left<l.screen.menu.left)
   }
   assert.equal(new Layout({width:390,height:844,pixelRatio:3}).portrait,true)
 })
@@ -232,7 +236,11 @@ test('mirrored controls of all sizes stay reachable and distinct on cutouts, fol
     }
     for(const l of [a,b]){
       assert.ok(!l.portrait)
-      if(screen.menu)assert.ok((l.pauseX+24)*l.scale+l.left<screen.menu.left||l.top>=screen.menu.bottom)
+      assert.deepEqual(l.pads.map(p=>p.action),['stick','auto','clear','drop','smash'])
+      assert.ok(l.pauseX-24>161 && l.pauseX+24<l.w/2)
+      if(screen.menu)assert.ok((l.panelCloseX+20)*l.scale+l.left<screen.menu.left||l.top>=screen.menu.bottom)
+      const edge=171*l.factor
+      assert.equal(l.controlAt({id:2,x:l.mirrored?l.w-edge:edge,y:l.h-118*l.factor}),undefined)
       for(const pad of l.pads){
         assert.ok(pad.x-pad.r>=0 && pad.x+pad.r<=l.w && pad.y-pad.r>=0 && pad.y+pad.r<=l.h)
         const at=l.local({id:11,x:pad.x*l.scale+l.left,y:pad.y*l.scale+l.top})
@@ -243,29 +251,34 @@ test('mirrored controls of all sizes stay reachable and distinct on cutouts, fol
   }
 })
 
-test('touch preferences persist, confirmed local strokes vibrate once, first rally tips can be replayed',()=>{
-  const {host}=fixture()
-  const pulses:string[]=[]
-  const game=new TouchGame({...host,vibrate:strength=>pulses.push(strength)})
+test('touch preferences migrate without haptics, frame rate persists, first rally tips can be replayed',()=>{
+  const {host,saved}=fixture()
+  saved.set(preferenceKey,{haptics:true,nickname:'小羽'})
+  const game=new TouchGame(host)
+  assert.equal(game.prefs.frameRate,60)
+  assert.ok(!('haptics' in game.prefs))
   game.act('settings');game.act('controls');game.act('left-hand');game.act('size-2')
-  game.act('graphics-low');game.act('haptics');game.act('back')
+  game.act('graphics-low');game.act('fps-45');game.act('back')
   assert.equal(game.page,'settings')
-  assert.deepEqual(pulses,['light'])
+  assert.ok(!('haptics' in (saved.get(preferenceKey) as object)))
   const restored=new TouchGame(host)
   assert.deepEqual(restored.prefs,game.prefs)
-  assert.deepEqual([restored.prefs.leftHanded,restored.prefs.controlSize,restored.prefs.graphics],[true,2,'low'])
+  assert.deepEqual([restored.prefs.leftHanded,restored.prefs.controlSize,restored.prefs.graphics,
+    restored.prefs.frameRate,restored.prefs.nickname],[true,2,'low',45,'小羽'])
   const layout=new Layout(phone.screen,game.prefs)
   game.act('play')
   const shot=layout.pads.find(p=>p.action==='auto')!
   game.touch('start',[point(shot.x,shot.y,4)],layout,[])
-  assert.equal(pulses.length,1,'touch down alone is not a confirmed hit')
   advance(game,60)
   assert.equal(game.state?.hits,1)
-  assert.deepEqual(pulses,['light','light'])
   for(let i=0;i<1600&&!game.prefs.guided;i++)game.advance(STEP)
   assert.equal(new TouchGame(host).prefs.guided,true)
-  assert.equal(pulses.length,2,'no feedback on the opponent shot')
-  game.pause();game.act('controls');game.act('guide-again');game.act('back')
+  game.pause();game.act('controls');game.act('fps-30');game.act('guide-again');game.act('back')
   assert.equal(game.page,'paused')
   assert.equal(new TouchGame(host).prefs.guided,false)
+  assert.equal(new TouchGame(host).prefs.frameRate,30)
+  for(const frameRate of [null,0,25,90,'30',{},Infinity]){
+    saved.set(preferenceKey,{frameRate})
+    assert.equal(new TouchGame(host).prefs.frameRate,60)
+  }
 })

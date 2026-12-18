@@ -255,7 +255,7 @@ export function records(p:Paint){
   const panel=p.panel(640,370,'我的战绩',caption,b.writing?undefined:'back')
   const x=panel.x+20,y=panel.y
   if(b.confirm){erase(p,x,y);return}
-  const right=Math.min(x+557,p.l.pauseX-32)
+  const right=Math.min(x+557,p.l.panelCloseX-32)
   if(!b.writing)tabs(p,right-208,y+10,[['cloud','好友对战'],['practice','单机练习']],b.local?'practice':'cloud',208,38)
   if(b.busy){
     p.icon('feather',x+300,y+166,46,lime)

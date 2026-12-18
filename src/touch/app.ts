@@ -5,7 +5,7 @@ import { Stage, type VideoPrefs, type Viewport } from '../visuals/stage'
 import type { TouchHost } from './host'
 import { Layout, type Target } from './layout'
 import { TouchGame } from './game'
-import { MobileQuality } from './quality'
+import { FramePacer, MobileQuality } from './quality'
 import { Paint, ink, lime } from './paint'
 import { home, settings, controls, tutorial, pauseMenu, confirmExit, results } from './menus'
 import { records } from './records'
@@ -125,6 +125,16 @@ export function mountTouch(host: TouchHost) {
   game.recover()
   game.openInvite(host.launch?.())
   const quality=new MobileQuality(prefs)
+  const pacer=new FramePacer()
+  let nativeRate=false
+  const applyFrameRate=()=>{
+    pacer.reset()
+    quality.reset()
+    // Avoid applying two independent limits to the same animation callback.
+    try { nativeRate=host.setFrameRate?.(prefs.frameRate)===true }
+    catch { nativeRate=false }
+  }
+  applyFrameRate()
   const video: VideoPrefs = {quality: quality.level, cues: prefs.cues, camera: prefs.camera, fx: quality.level!==0}
   const stage = withTouchSurfaces(() => host.createCanvas(false), () => new Stage(display,video,viewport))
   const overlay = new Overlay(host.createCanvas(false))
@@ -182,6 +192,10 @@ export function mountTouch(host: TouchHost) {
       stage.resize();overlay.resize(layout,quality.level===0);previousRevision=-1
     }
     const playing=game.page==='playing' && !game.waiting && !game.invitation && !layout.portrait
+    // Touch handlers and room timers stay live even on skipped draws. The
+    // next rendered frame advances the simulation by the full elapsed time.
+    if(!playing||!last)pacer.reset()
+    if(playing&&!nativeRate&&!pacer.due(now,prefs.frameRate))return
     // The open-data domain draws asynchronously and cannot notify the game.
     const showingBoard=game.page==='records'&&game.book.social.canvas&&game.book.social.state==='showing'
     const moving = game.page === 'home' || playing || showingBoard&&now-last>=120
@@ -222,9 +236,10 @@ export function mountTouch(host: TouchHost) {
   const unlisten = host.listen({
     touch(phase, contacts) {
       if (!running||lost) return
-      const before=game.page, match=game.match, oldSize=prefs.controlSize
+      const before=game.page, match=game.match, oldSize=prefs.controlSize, oldRate=prefs.frameRate
       if (phase==='start') audio(() => sound.unlock())
       game.touch(phase,contacts,layout,overlay.targets)
+      if(oldRate!==prefs.frameRate)applyFrameRate()
       if(oldSize!==prefs.controlSize||prefs.leftHanded!==layout.mirrored){
         layout=new Layout(layout.screen,prefs)
         game.release()
@@ -253,6 +268,7 @@ export function mountTouch(host: TouchHost) {
         host.cancelFrame(frame)
       } else if (!running) {
         running=true
+        applyFrameRate()
         if(!lost){game.net.show(); resize();restoreAudio()}
         frame=host.frame(tick)
       }

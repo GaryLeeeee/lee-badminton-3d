@@ -1,8 +1,10 @@
 import { skills, teamOf, venues } from '../game/model'
-import { canStart, FRIEND_VERSION, STAND_IN_MS, type Room } from '../game/protocol'
+import { canStart, STAND_IN_MS, type Room } from '../game/protocol'
 import type { Action } from './layout'
 import { ice, ink, lime, white, type Paint } from './paint'
 
+// Client-only updates can use the existing V0.4.0 room service.
+const CLIENT_VERSION='0.4.1'
 const blue='#77d9ff', orange='#ffb179'
 function inactive(p:Paint,label:string,x:number,y:number,w:number) {
   p.rect(x,y,w,43,12,'#102b49','#355572')
@@ -24,11 +26,11 @@ function selector(p:Paint, x:number, y:number, options:[Action,string][], select
 
 export function friends(p:Paint) {
   const {g}=p, {rules}=g.prefs, net=g.net
-  const {x,y}=p.panel(608,364,'好友对战','V'+FRIEND_VERSION,'back')
+  const {x,y}=p.panel(608,364,'好友对战','V'+CLIENT_VERSION,'back')
   const left=x+23, right=x+325
   if(g.canRename){
     const name=g.prefs.nickname
-    const width=name?202:136, xx=Math.min(x+544,p.l.pauseX-34)-width
+    const width=name?202:136, xx=Math.min(x+544,p.l.panelCloseX-34)-width
     p.target('nickname',xx,y+7,width,44)
     p.rect(xx,y+11,width,37,11,g.isDown('nickname')?'#246090':'#143e66','#548cba')
     p.icon('single',xx+19,y+29,18,ice)

@@ -121,11 +121,11 @@ export function settings(p: Paint) {
 }
 
 function controlsButton(p:Paint,right:number,y:number){
-  p.button('controls','操作设置',Math.min(right-176,p.l.pauseX-144),y+10,114,36,false,'settings',14)
+  p.button('controls','操作设置',Math.min(right-176,p.l.panelCloseX-144),y+10,114,36,false,'settings',14)
 }
 
 export function controls(p:Paint) {
-  const {prefs,canVibrate}=p.g
+  const {prefs}=p.g
   const {x,y}=p.panel(494,374,'操作设置','CONTROLS','back')
   // This miniature uses the same hit circles as the live court.
   p.rect(x+24,y+55,446,71,12,'#081f40','#295079')
@@ -146,14 +146,8 @@ export function controls(p:Paint) {
   choices(p,x,y+180,'按键大小',[['size-0','小'],['size-1','标准'],['size-2','大']],prefs.controlSize)
   choices(p,x,y+224,'画面质量',[['graphics-auto','自动'],['graphics-low','流畅'],['graphics-high','清晰']],
     ['auto','low','high'].indexOf(prefs.graphics))
-  p.text('击球振动',x+24,y+288,16,white,'left')
-  if(canVibrate){
-    p.target('haptics',x+141,y+266,329,42)
-    p.rect(x+143,y+268,327,38,10,'#0c294c','#31577c')
-    p.text(prefs.haptics?'已开启':'已关闭',x+165,y+288,15,prefs.haptics?lime:ice,'left')
-    p.rect(x+408,y+276,46,23,12,prefs.haptics?lime:'#476584')
-    p.dot(x+(prefs.haptics?442:420),y+287.5,8.5,prefs.haptics?ink:white)
-  }else p.text('当前设备不支持',x+164,y+288,15,ice,'left')
+  choices(p,x,y+268,'比赛帧率',[['fps-30','30 帧'],['fps-45','45 帧'],['fps-60','60 帧']],
+    [30,45,60].indexOf(prefs.frameRate))
   p.button(prefs.guided?'guide-again':'guide-done',prefs.guided?'开启新手提示':'关闭新手提示',x+24,y+317,194,40,false,'help',15)
   p.button('back','完成',x+229,y+317,241,40,true,'check',16)
 }

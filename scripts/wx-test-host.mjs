@@ -2,7 +2,7 @@
 export async function bootWx(p,bundle,beforeBoot) {
   await p.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#132649}canvas{width:100vw;height:100vh;display:block}</style><canvas></canvas>')
   await p.evaluate(() => {
-    const calls = {}, data = {}, problems = [], shares=[], haptics=[]
+    const calls = {}, data = {}, problems = [], shares=[], frameRates=[]
     let visible = true, clock = Date.now(), frame, position = {}, labels = [], touches = new Map()
     const screen = {
       windowWidth:844,windowHeight:390,pixelRatio:2.5,
@@ -39,7 +39,9 @@ export async function bootWx(p,bundle,beforeBoot) {
       getMenuButtonBoundingClientRect:()=>({left:703,right:785,top:6,bottom:38}),
       getStorageSync:key=>data[key],setStorageSync:(key,value)=>data[key]=structuredClone(value),
       removeStorageSync:key=>delete data[key],
-      shareAppMessage:card=>shares.push(card),vibrateShort:option=>haptics.push(option.type),
+      shareAppMessage:card=>shares.push(card),
+      vibrateShort:()=>problems.push('Unexpected vibration'),
+      setPreferredFramesPerSecond:fps=>frameRates.push(fps),
       showModal:msg=>problems.push(msg.content)
     }
     for (const name of ['TouchStart','TouchMove','TouchEnd','TouchCancel','WindowResize','Show','Hide','AudioInterruptionBegin',
@@ -70,7 +72,7 @@ export async function bootWx(p,bundle,beforeBoot) {
     globalThis.probe={
       step,tap,event,choose,fire:(name,payload)=>calls[name](payload),screen,
       advanceTo:time=>{clock=Math.max(time,clock)},
-      status:()=>({labels,problems,data,shares,haptics,scheduled:!!frame})
+      status:()=>({labels,problems,data,shares,frameRates,scheduled:!!frame})
     }
   })
   if (beforeBoot) await beforeBoot(p)
