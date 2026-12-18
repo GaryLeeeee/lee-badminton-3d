@@ -6,7 +6,7 @@ import { Crowd } from './crowd'
 import { court, lightPalettes } from './court'
 import { Shuttle } from './shuttle'
 import { clamp, sideOf, teamOf, type State, type Rules } from '../game/model'
-import { canReach } from '../game/sim'
+import { canReach, diveTime, jumpWindow, receiving } from '../game/technique'
 import { ground, group, paint, PI, TAU, V } from './art'
 
 export interface VideoPrefs {quality:0|1|2; cues:boolean; fx:boolean; camera:0|1}
@@ -182,13 +182,18 @@ export class Stage {
       const ally=teamOf(i)===teamOf(me),local=i===me||i===localTwo
       a.root.position.set(player.x,0,player.z)
       const face=clamp((s.ball.x-player.x)*-.067*sideOf(i),-.28,.28)
-      a.root.rotation.y=teamOf(i)*PI+PI+face
+      const forward=teamOf(i)*PI+PI+face
+      const turn=player.dive ? T.MathUtils.smoothstep(diveTime-player.dive,0,.105)*
+        T.MathUtils.smoothstep(player.dive,0,.29) : 0
+      const delta=Math.atan2(player.diveX,player.diveZ)-forward
+      a.root.rotation.y=forward+(turn ? turn*Math.atan2(Math.sin(delta),Math.cos(delta)) : 0)
       const mode=done?(teamOf(i)===s.winner?'win':'lose'):s.phase==='serve'?(s.serve===i?'serve':'ready'):'play'
       a.pose(t,dt,mode,player,s.ball,s.timer)
       circle.position.set(player.x,.019,player.z);circle.visible=local||ally && rules.doubles
-      const can=active&&teamOf(i)!==teamOf(s.last)&&canReach(player,s.ball)&&(s.flight?.stroke!=='serve'||i===s.receive)
+      const can=receiving(s,i)&&!player.dive&&!player.recovery&&canReach(player,s.ball)
+      const readyToJump=local&&this.prefs.cues&&jumpWindow(s,player)
       circle.material=local?(can?this.ready:this.selected):this.shade
-      circle.scale.setScalar(can&&local?1.18:1)
+      circle.scale.setScalar(can&&local?1.18:readyToJump?1.12+Math.sin(t*16)*.07:1)
     }
     this.bird.root.visible=true;this.bird.draw(s,t,this.prefs.cues,this.prefs.fx)
     this.draw(t,dt)

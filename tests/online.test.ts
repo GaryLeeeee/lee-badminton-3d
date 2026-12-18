@@ -7,6 +7,8 @@ import { MemoryRecords, type RecordStore } from '../src/server/records'
 import { TouchGame } from '../src/touch/game'
 import { Layout, type Control } from '../src/touch/layout'
 import { emptyInput } from '../src/game/model'
+import { pack } from '../src/game/frames'
+import { Match } from '../src/game/sim'
 import { canStart, friendCodePattern, type ServerMessage } from '../src/game/protocol'
 import { FriendClient, type Connector, type RecoveryStore } from '../src/online/client'
 
@@ -70,7 +72,7 @@ test('cloud entry requires the configured app and WeChat identity, LAN and previ
   assert.equal((await fetch(base+'/')).status,404)
   const health=await fetch(base+'/healthz')
   assert.equal(await health.text(),'ok')
-  assert.equal(health.headers.get('x-badminton-version'),'0.5.0')
+  assert.equal(health.headers.get('x-badminton-version'),'0.6.0')
   assert.equal(health.headers.get('x-badminton-features'),'nicknames,arena')
   assert.equal(health.headers.get('x-badminton-records'),'off')
   assert.equal(await (await fetch('http://127.0.0.1:'+preview.port)).text(),'preview')
@@ -212,6 +214,47 @@ test('two phones finish singles with opposite perspectives, return to the same r
   await until('bot takeover',()=>host.net.room?.seats[1]?.bot===2)
   host.game.act('home')
   await until('match gone',()=>server.hub.tables.size===0)
+})
+
+for(const feint of [false,true])test('two phones see the same orange-side left swipe and '+(feint?'disguised drop':'jump smash'),async t=>{
+  const server=await startOnline({port:0,loopback:true,appId})
+  t.after(()=>server.close())
+  const a=mobile(server.port,'server'), b=mobile(server.port,'receiver')
+  a.game.act('create')
+  await until('host in lobby',()=>a.game.page==='lobby')
+  b.join(a.net.room!.code)
+  await until('receiver in lobby',()=>b.game.page==='lobby')
+  b.game.act('ready')
+  await until('players ready',()=>canStart(a.net.room!))
+  a.game.act('begin')
+  await until('two screens',()=>!!a.net.latest&&!!b.net.latest)
+  a.tap('clear')
+  await until('descending long serve',()=>{
+    const f=b.net.latest?.flight
+    return !!f && f.stroke==='serve' && f.duration-f.time<=.65
+  })
+  b.game.advance(.016)
+  const pad=phone.pads.find(p=>p.action==='smash')!
+  const start={x:pad.x,y:pad.y,id:6}
+  const drag={x:pad.x-31,y:pad.y+(feint?36:0),id:6}
+  b.game.touch('start',[start],phone,[])
+  b.game.touch('move',[drag],phone,[])
+  b.game.touch('end',[drag],phone,[])
+  await until('both devices see the jump',()=>!!a.net.latest?.players[1].jump&&!!b.net.latest?.players[1].jump)
+  await until('the return reaches both screens',()=>a.net.latest?.hits===2&&b.net.latest?.hits===2)
+  const state=server.hub.tables.get(a.net.room!.code)!.game!.s
+  assert.equal(state.last,1)
+  assert.ok(state.flight!.to.x>1.5,'left for orange is positive world X')
+  for(const device of [a,b]){
+    const s=device.net.latest!
+    assert.equal(s.players[1].technique,feint?'feint':'jump')
+    assert.ok(s.players[1].stamina<74)
+    assert.ok(s.players[1].recovery>0)
+    assert.equal(s.smashes[1],feint?0:1)
+    assert.equal(s.flight!.stroke,feint?'drop':'smash')
+    assert.ok(Math.abs(s.flight!.to.x-state.flight!.to.x)<.001)
+  }
+  a.game.act('home');b.game.act('home')
 })
 
 test('four touch clients coordinate doubles, team swaps, host pause, resume, host handoff and bot takeover',async t=>{
@@ -845,6 +888,32 @@ test('older service explicitly disables matchmaking and late messages after canc
   assert.equal(game.net.status,'idle')
   game.act('back')
   assert.equal(game.page,'home')
+})
+
+test('a V0.5 room retains the original tap protocol and cannot show a false directional lock',()=>{
+  let events!:Parameters<Connector['connect']>[0]
+  const sent:string[]=[]
+  const game=new TouchGame({...blank,rooms:{connect(callbacks){
+    events=callbacks;return {send(data){sent.push(data)},close(){}}
+  }}})
+  game.act('friends');game.act('create')
+  const seats=['a','b'].map(id=>({id,name:id,bot:0 as const,online:true,ready:true}))
+  const room={code:'111111',seats,host:'a',rules:game.rules,status:'playing',paused:false,waiting:[],round:1}
+  events.message(JSON.stringify({type:'hello',v:1,online:true,arena:true}))
+  events.message(JSON.stringify({type:'welcome',id:'a',room,token:'test'}))
+  const state=JSON.parse(JSON.stringify(pack(new Match(game.rules,seats).s)))
+  state[3]=state[3].map((row:unknown[])=>row.slice(0,12))
+  events.message(JSON.stringify({type:'frame',state,round:1}))
+  assert.equal(game.page,'playing')
+  assert.equal(game.techniques,false)
+  sent.length=0
+  const {x,y}=phone.pads.find(p=>p.action==='clear')!
+  game.touch('start',[{x,y,id:2}],phone,[])
+  game.touch('move',[{x:x-35,y,id:2}],phone,[])
+  game.touch('end',[{x:x-35,y,id:2}],phone,[])
+  assert.equal(game.aimHint,undefined)
+  assert.equal(sent.length,1)
+  assert.deepEqual(JSON.parse(sent[0]).input,{...emptyInput(),seq:1,hit:'clear'})
 })
 
 test('cancel during a slow rank lookup cannot resurrect a ticket or lock another connection',async t=>{

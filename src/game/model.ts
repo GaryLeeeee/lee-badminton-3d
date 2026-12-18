@@ -6,7 +6,15 @@ export type Shot = 'auto' | 'clear' | 'drop' | 'smash'
 export type Stroke = Exclude<Shot, 'auto'> | 'serve' | 'drive' | 'lift'
 export type Reason = 'land' | 'out' | 'net' | 'fault' | 'delay'
 export type Vec = { x: number; y: number; z: number }
-export type Input = { x: number; z: number; hit: Shot | ''; seq: number; dash: number; assist: boolean }
+export type Aim = -1 | 0 | 1
+export type Input = {
+  x: number; z: number; hit: Shot | ''; seq: number; dash: number; assist: boolean
+  // A swipe amends one buffered racket action. It never changes footwork.
+  gesture?: 'hold' | 'release' | 'cancel'
+  aim?: Aim; feint?: boolean
+}
+export type Timing = '' | 'early' | 'good' | 'perfect' | 'late'
+export type Technique = '' | 'jump' | 'feint' | 'dive'
 export type Phase = 'serve' | 'rally' | 'point' | 'end'
 export interface Player {
   i: number
@@ -16,6 +24,9 @@ export interface Player {
   stroke: Stroke | 'air'
   reachX: number; reachY: number; reachZ: number
   dash: number; cool: number
+  stamina: number; jump: number; recovery: number
+  dive: number; diveX: number; diveZ: number
+  timing: Timing; technique: Technique
 }
 export interface Flight {
   from: Vec
@@ -81,5 +92,8 @@ export function asInput(raw: any): Input {
   const axis = (n: any) => n === -1 || n === 1 ? n : 0
   return {x:axis(raw?.x), z:axis(raw?.z), assist:raw?.assist !== false,
     hit:['auto','clear','drop','smash'].includes(raw?.hit) ? raw.hit : '',
+    ...(['hold','release','cancel'].includes(raw?.gesture) ? {gesture:raw.gesture} : {}),
+    ...(axis(raw?.aim) ? {aim:axis(raw.aim)} : {}),
+    ...(raw?.feint===true ? {feint:true} : {}),
     seq:Number.isSafeInteger(raw?.seq) ? raw.seq : 0, dash:Number.isSafeInteger(raw?.dash) ? raw.dash : 0}
 }

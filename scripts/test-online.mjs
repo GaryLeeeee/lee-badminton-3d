@@ -231,7 +231,7 @@ async function cloudSession() {
   await recordSession(port,device)
   const a=await device(port,'home'), b=await device(port,'away')
   await a.choose('好友对战','双打  2V2','5 分')
-  await a.wait('V0.5.0')
+  await a.wait('V0.6.0')
   await b.choose('对战设置','操作设置','45 帧','完成','完成')
   await a.capture('create')
   await a.edit('设置昵称','<script>')

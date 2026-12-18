@@ -229,7 +229,7 @@ export class Hub {
     const code=this.nextCode()
     const seats:(Seat|null)[]=Array(rules.doubles?4:2).fill(null)
     seats[0]=guest(c,this.online?friendName(name,seats,c.id):name,true)
-    const room:Room={code,host:c.id,seats,rules,status:'lobby',waiting:[],paused:false,round:0}
+    const room:Room={code,techniques:true,host:c.id,seats,rules,status:'lobby',waiting:[],paused:false,round:0}
     if(this.online){room.invite=makeId();room.nicknames=true}
     const m:Table={room,people:new Map(),missing:new Map(),standIns:new Map(),frame:0,remain:0}
     this.tables.set(code,m)
@@ -437,7 +437,7 @@ export class Hub {
     const code=this.nextCode()
     const rules:Rules={doubles,target:arenaTarget(mode),venue:randomInt(3) as Rules['venue']}
     const seats=peers.map((c,i)=>guest(c,'球友'+(i+1),true))
-    const room:Room={code,host:'',seats,rules,status:'playing',waiting:[],paused:false,round:1,arena:mode,epoch:1,intro:true}
+    const room:Room={code,techniques:true,host:'',seats,rules,status:'playing',waiting:[],paused:false,round:1,arena:mode,epoch:1,intro:true}
     const m:Table={room,people:new Map(),missing:new Map(),standIns:new Map(),frame:0,remain:0,
       game:new Match(rules,seats,true),resumeAt:Date.now()+3000}
     if(mode==='ranked')m.capture={id:makeId(16),started:Date.now(),keys:peers.map(p=>p.principal)}

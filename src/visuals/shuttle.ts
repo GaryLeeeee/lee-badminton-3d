@@ -81,7 +81,8 @@ export class Shuttle {
     this.halo.position.copy(pos);this.halo.scale.setScalar((fast?.764:.575)*(1-.023*b.z))
     this.halo.visible=!down;this.halo.material.opacity=s.phase==='serve'?.4:.79
     this.scuff.position.set(b.x,.021,b.z);this.scuff.scale.setScalar(.73+b.y*.11)
-    this.marker.visible=!!f && cues && rally && !f.netHit
+    const disguised=f && s.players[f.by].technique==='feint' && f.time<.16
+    this.marker.visible=!!f && cues && rally && !f.netHit && !disguised
     if(f) {
       this.marker.position.set(f.to.x,.018,f.to.z)
       this.marker.rotation.z=t*1.74

@@ -192,23 +192,25 @@ export function controls(p:Paint) {
 }
 
 export function tutorial(p: Paint) {
-  const {x,y}=p.panel(548,346,'操作指南','HOW TO PLAY','back')
+  const {x,y}=p.panel(556,370,'操作指南','HOW TO PLAY','back')
   const rows: [Icon,string,string][] = [
     ['dash','跑位',(p.g.prefs.leftHanded?'右手':'左手')+'拖动摇杆移动，松开可辅助追球。'],
-    ['auto','击球','轮到你时点发球。脚下圆环变白，点一下回击。'],
-    ['clear','高远','把球送到底线。击球时推摇杆，控制落点。'],
-    ['drop','吊球','轻放到对手网前，发球时点它可以发短球。'],
-    ['smash','杀球','在高点击球下压。球太低时会转为平抽或挑球。']
+    ['auto','时机','脚下亮白圈时击球。收拍结束后才能再挥拍。'],
+    ['next','瞄准','左右滑动任一击球键选边，移动时也能反向打。'],
+    ['clear','球路','高远打到底线，吊球放网前。发球时可点短发。'],
+    ['smash','跳杀','高球时点「跳杀」强攻。每分结束恢复体力。'],
+    ['drop','假吊','高球时在「跳杀」键上向下滑，假杀真吊。'],
+    ['feather','扑救','低球差一步时按击球键扑救，起身后才能移动。']
   ]
   rows.forEach(([icon,title,content],i)=>{
-    const yy=y+74+37*i
+    const yy=y+69+30*i
     p.dot(x+40,yy,14,'#204c78')
     p.icon(icon,x+40,yy,18,lime)
     p.text(title,x+65,yy,15,white,'left')
-    p.text(content,x+116,yy,15,ice,'left',false)
+    p.text(content,x+116,yy,15,ice,'left',false,412)
   })
-  p.text('双打由指定球员接发球。达到目标且领先 2 分，或先到封顶分获胜。',x+274,y+258,13,'#a7c1df')
-  p.button('back','知道了',x+154,y+282,240,44,true,'check')
+  p.text('双打由指定球员接发球。达到目标且领先 2 分，或先到封顶分获胜。',x+278,y+285,13,'#a7c1df')
+  p.button('back','知道了',x+158,y+307,240,44,true,'check')
 }
 
 export function pauseMenu(p: Paint) {

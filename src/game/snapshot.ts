@@ -9,7 +9,11 @@ export function sampleSnapshot(a:State|undefined, b:State|undefined, elapsed:num
   const lerp=(x:number,y:number)=>x+alpha*(y-x)
   const players=b.players.map((to,i)=>{
     const from=a.players[i]
-    return {...to,x:lerp(from.x,to.x),z:lerp(from.z,to.z),swing:to.swing>from.swing?to.swing:lerp(from.swing,to.swing)}
+    return {...to,x:lerp(from.x,to.x),z:lerp(from.z,to.z),
+      jump:to.jump>from.jump?to.jump:lerp(from.jump??0,to.jump??0),
+      dive:to.dive>from.dive||!to.dive?to.dive:lerp(from.dive,to.dive),
+      recovery:to.recovery>from.recovery?to.recovery:lerp(from.recovery??0,to.recovery??0),
+      swing:to.swing>from.swing?to.swing:lerp(from.swing,to.swing)}
   })
   const ball={x:lerp(a.ball.x,b.ball.x),y:lerp(a.ball.y,b.ball.y),z:lerp(a.ball.z,b.ball.z)}
   const flight=a.flight&&b.flight?{...b.flight,time:lerp(a.flight.time,b.flight.time)}:b.flight

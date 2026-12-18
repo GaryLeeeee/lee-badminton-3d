@@ -4,13 +4,13 @@ import type { PackedState } from './frames'
 import type { RecordCommand, RecordData, RecordMode, RecordStatus, WinTotals } from './records'
 
 export const PORT=3789, DISCOVERY_PORT=43789
-export const FRIEND_VERSION='0.5.0'
+export const FRIEND_VERSION='0.6.0'
 export const FRIEND_GRACE_MS=45_000, STAND_IN_MS=75_000
 export const FRIEND_WINDOW_MS=FRIEND_GRACE_MS+STAND_IN_MS
 export type RoomStage='lobby'|'playing'|'ended'
 export type Room = {
   code:string; host:string; rules:Rules; seats:(Seat|null)[]; status:RoomStage
-  paused:boolean; waiting:string[]; round:number
+  paused:boolean; waiting:string[]; round:number; techniques?:true
   arena?:ArenaMode; retired?:number; intro?:true
   invite?:string; nicknames?:true; waitSeconds?:number; countdown?:number; countdownBot?:true; standIns?:number[]; epoch?:number
 }

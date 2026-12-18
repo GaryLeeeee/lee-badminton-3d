@@ -1,8 +1,10 @@
-# 微信云托管接入 · V0.5.0
+# 微信云托管接入 · V0.6.0
 
 当前交付包含微信小游戏代码和 Node.js 房间服务。未配置环境时可玩单机，也可在同一台电脑模拟联机。部署包只包含服务端。
 
-**从 V0.4.x 升级**时，现有 MySQL 在原库执行 [upgrade-0.5.0.sql](../cloudrun/upgrade-0.5.0.sql)。等房间清空后更新原服务，保留运行变量、端口和单实例配置，再更新小游戏。检查 `/healthz` 返回 `ok`，`X-Badminton-Version` 为 `0.5.0`，`X-Badminton-Records` 为预期模式。首次建库见[战绩接入](RECORDS.md)。
+**从 V0.5.0 升级**时，等房间清空后用新 ZIP 更新原服务。保留端口 8080、环境变量和实例设置，无需执行 SQL 或新增 Redis。检查 `/healthz` 返回 `ok`，`X-Badminton-Version` 为 `0.6.0`，`X-Badminton-Records` 为原存储模式，再上传小游戏。用两台设备核对反向跑位、左右滑动落点、跳杀和扑救。
+
+从 V0.4.x 升级需先在原库执行 [upgrade-0.5.0.sql](../cloudrun/upgrade-0.5.0.sql)。首次建库见[战绩接入](RECORDS.md)。
 
 ## 先在本机试玩
 

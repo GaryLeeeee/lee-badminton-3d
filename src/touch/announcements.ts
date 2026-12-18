@@ -1,16 +1,16 @@
-import { arenaTarget } from '../game/arena'
+import { FRIEND_VERSION } from '../game/protocol'
 import type { TouchHost } from './host'
 import type { Icon } from './paint'
 
 // 每次发版只维护当前公告。改文案时保留版本号，已看过的玩家不会再收到弹窗。
 export const announcement = {
-  version: '0.5.0',
-  title: '在线匹配与排位赛',
-  icon: 'trophy',
+  version: FRIEND_VERSION,
+  title: '滑动瞄准与跳杀',
+  icon: 'smash',
   highlights: [
-    ['快速匹配', `单打、双打均改为 ${arenaTarget('quick')} 分制，不计战绩和积分。`],
-    ['排位赛', `开启战绩即可参加。${arenaTarget('ranked')} 分制，单双打独立计分。`],
-    ['断线保位', '断线保位 45 秒，排位退赛或掉线超时扣 16 分。']
+    ['滑动瞄准', '在击球键上左右滑动选落点，跑位和瞄准可分开。'],
+    ['跳杀与假吊', '「跳杀」亮起时，点按强攻，下滑假杀真吊。'],
+    ['极限扑救', '低球差一步时按击球键扑救，起身后再出手。']
   ]
 } as const satisfies {
   version: `${number}.${number}.${number}`

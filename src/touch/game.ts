@@ -1,4 +1,4 @@
-import { emptyInput, STEP, teamOf, type State, type Skill, type Shot, type Seat } from '../game/model'
+import { emptyInput, STEP, teamOf, type State, type Skill, type Shot, type Seat, type Aim, type Input } from '../game/model'
 import { FriendClient } from '../online/client'
 import { announcementKey, clientVersion, hasNewAnnouncement } from './announcements'
 import { ArenaProfile } from './arena-profile'
@@ -33,6 +33,8 @@ export class TouchGame {
   private epoch?:number
   pressed = new Map<number, Action>()
   private stickId?: number
+  swipe?: Contact & { hit: Shot; aim: Aim; feint: boolean; hits: number }
+  aimHint?: { aim: Aim; feint: boolean; until: number; hits: number }
   stick = direction(0, 0)
   private input = emptyInput()
   private remainder = 0
@@ -107,6 +109,7 @@ export class TouchGame {
   get rules() { return this.match?.rules ?? this.net.room?.rules ?? this.prefs.rules }
   get me() { return Math.max(0,this.net.me) }
   get team() { return teamOf(this.me) }
+  get techniques() { return !this.net.room || this.net.room.techniques===true }
   get available() { return !!this.host.rooms }
   get canRename() {
     return !!this.host.editNickname && !this.invitation && (
@@ -366,10 +369,11 @@ export class TouchGame {
     this.save()
     this.revision++
   }
-  private send() {
+  private send(action?: Partial<Input>) {
     if (this.page !== 'playing') return
-    if (this.match) this.match.setInput(0, this.input)
-    else if (this.frame) { this.sentAt=Date.now(); this.net.input(this.input) }
+    const input = action ? {...this.input,...action} : this.input
+    if (this.match) this.match.setInput(0, input)
+    else if (this.frame) { this.sentAt=Date.now(); this.net.input(input) }
   }
   private move(layout: Layout, p?: Contact) {
     const pad = layout.pads[0]
@@ -378,14 +382,35 @@ export class TouchGame {
     this.input.x = this.stick.dx; this.input.z = this.stick.dz
     this.send()
   }
-  private stroke(hit: Shot) {
-    this.input.hit = hit
+  private stroke(hit: Shot, start: Contact) {
+    const state=this.state
+    if (!state || (state.phase!=='serve' && state.phase!=='rally')) return
+    const player=state.players[this.me]
+    if (player.recovery || player.dive || this.swipe) return
+    this.aimHint=undefined
     this.input.seq++
-    this.send()
-    // The engine buffers the edge. Holding a finger never queues a later return.
-    this.input.hit = ''
+    if (!this.techniques) { this.send({hit}); return }
+    this.swipe = {...start,hit,aim:0,feint:false,hits:state.hits}
+    this.send({hit,gesture:'hold'})
+  }
+  private drag(phase: TouchPhase, p: Contact, layout: Layout) {
+    const start=this.swipe!
+    if (phase!=='move') this.swipe=undefined
+    if (phase==='cancel') { this.aimHint=undefined;this.send({gesture:'cancel'}); return }
+    if (this.state?.hits!==start.hits) return
+    // Measure from the touch itself (not the button centre). Use a dead zone
+    // and hysteresis. Only transitions and release travel over the socket.
+    const dx=(p.x-start.x)/layout.factor, dy=(p.y-start.y)/layout.factor
+    const aim:Aim=dx<=-14?-1:dx>=14?1:Math.abs(dx)<7?0:start.aim
+    const feint=start.hit==='smash' && (start.feint?dy>10:dy>=21 && dy>Math.abs(dx)*.7)
+    if (phase==='move' && aim===start.aim && feint===start.feint) return
+    start.aim=aim; start.feint=feint
+    this.aimHint=aim||feint?{aim,feint,until:this.state.tick+28,hits:start.hits}:undefined
+    this.send({gesture:phase==='move'?'hold':'release',aim,feint})
   }
   release() {
+    if (this.swipe) this.send({gesture:'cancel'})
+    this.swipe=undefined; this.aimHint=undefined
     this.stickId = undefined
     this.pressed.clear()
     this.stick = direction(0, 0)
@@ -424,17 +449,20 @@ export class TouchGame {
           const pad = layout.controlAt(p)
           if (pad && pad.action !== 'stick') {
             this.pressed.set(p.id, pad.action)
-            this.stroke(pad.action)
+            this.stroke(pad.action,p)
           }
         }
       } else if (phase === 'move') {
         if (p.id === this.stickId) this.move(layout, p)
+        else if (p.id === this.swipe?.id) this.drag(phase,p,layout)
       } else {
         const action = this.pressed.get(p.id)
         this.pressed.delete(p.id)
         if (p.id === this.stickId) {
           this.stickId = undefined
           this.move(layout)
+        } else if (p.id === this.swipe?.id) {
+          this.drag(phase,p,layout)
         } else if (phase === 'end' && action && action === hitTarget(targets, p)) {
           this.act(action)
           break

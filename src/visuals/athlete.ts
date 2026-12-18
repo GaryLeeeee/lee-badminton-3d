@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { bake, box, curve, cyl, egg, group, loft, mesh, paint, panel, PI, ring, rod, shadow, TAU, V, Y, Z, type Point } from './art'
 import { clamp, type Player, type Vec, sideOf } from '../game/model'
+import { airTime, diveTime, jumpHeight } from '../game/technique'
 
 const cotton=0xfffefa, ink=0x112141, sole=0x162644
 export const kits = [
@@ -295,36 +296,48 @@ export class Athlete {
   }
 
   pose(t:number,dt:number,pose:'home'|'serve'|'play'|'win'|'lose'|'ready',p?:Player,ball?:Vec,phase=0) {
+    // Finish the landing before celebrating, even when the save just missed.
+    if(p?.dive) pose='play'
     const home=pose==='home',win=pose==='win',loss=pose==='lose',serve=pose==='serve'
     const i=this.i, dir=home && i===1?1:-1, sign=sideOf(i)
     const bob=Math.sin(t*2.6+i*1.2), swing=p?.swing??0, speed=p ? Math.hypot(p.vx,p.vz) : 0
     this.gait += dt*Math.min(16,speed*3.1)
     this.motion = T.MathUtils.damp(this.motion,Math.min(1,speed/3.5),14,dt)
-    const gait = this.gait, running=this.motion
+    const smooth=T.MathUtils.smoothstep
+    const fall=p?.dive??0, elapsed=diveTime-fall
+    const prone=smooth(elapsed,0,.17)*smooth(fall,0,.46)
+    const extension=smooth(elapsed,0,.09)*smooth(fall,.28,.58)
+    const brace=smooth(elapsed,.105,.28)*smooth(fall,.06,.31)
+    const rise=jumpHeight(p?.jump??0)
+    const coil=p?.jump && !swing ? smooth(airTime-p.jump,0,.08)*smooth(p.jump,.08,.23) : 0
+    const gait = this.gait, running=this.motion*(1-prone)*Math.max(0,1-rise*1.9)
     const serveSwing=p?.stroke==='serve', smash=p?.stroke==='smash', high=(p?.reachY??0)>2.12
     this.swing = swing>0 ? swing : Math.max(0,this.swing-dt)
     const hit = this.swing>0 ? clamp((.37-this.swing)/.37,0,1) : -1
-    const active=hit>=0, through=active ? Math.sin(Math.pow(hit,.75)*PI) : 0
+    const active=hit>=0&&!fall
+    const slice=p?.technique==='feint' && p.stroke==='drop'
+    const through=active ? Math.sin(Math.pow(hit,.75)*PI)*(slice?.36:1) : 0
     const impact = active ? 1-T.MathUtils.smoothstep(hit,.07,.89) : 0
-    const leap=active&&high ? Math.max(0,Math.cos((hit-.16)*2.4))*(smash?.29:.17) : 0
+    const leap=active&&high&&!p?.jump&&p?.technique!=='jump'&&!slice ?
+      Math.max(0,Math.cos((hit-.16)*2.4))*(smash?.17:.10) : 0
     const cheer = win?Math.max(0, Math.sin(phase*7.8-.7)) : 0
-    const jump=leap+cheer*.15
-    const hip=(home?.715:.66)+jump+.011*bob+Math.abs(Math.sin(gait))*.052*running-(p?.dash?.06:0)
+    const jump=rise+leap+cheer*.15
+    const hip=(home?.715:.66)+jump+rise*.19+.011*bob+Math.abs(Math.sin(gait))*.052*running-(p?.dash?.06:0)-prone*.38
     const leanX=p?clamp(-sign*p.vx*.016,-.122,.122):0
     const spine=this.torso
     spine.position.set(leanX*.38,hip,0)
-    spine.rotation.set((home?.014:.11)+through*.13+running*.12+(loss?.14:0),
-      (home?dir*.23:.10)+Math.sin(gait)*.23*running+dir*(through*.72-impact*.4),
-      -leanX+(home?-dir*.04:0))
+    spine.rotation.set((home?.014:.11)+through*.13+running*.12+(loss?.14:0)+1.235*prone-.21*coil,
+      (home?dir*.23:.10)+Math.sin(gait)*.23*running+dir*(through*.72-impact*.4-.63*coil),
+      -leanX+(home?-dir*.04:0)+dir*(rise*.32+extension*.18))
     spine.updateMatrix()
     const lookX=p && ball ? clamp((ball.x-p.x)*-sign*.105,-.4,.4) : 0
     const lookY=ball?clamp((ball.y-1.6)*.14,-.09,.36):0
-    this.head.rotation.set((home?.018:-.1)-lookY-.08*running+.009*bob+(loss?.39:0)-(win?.13:0),
+    this.head.rotation.set((home?.018:-.1)-lookY-.08*running+.009*bob+(loss?.39:0)-(win?.13:0)-.65*prone,
       home?-dir*.31+.03*bob:lookX-spine.rotation.y*.72,(home?dir*-.054:.013*bob)+leanX*.45)
     this.face.pony.rotation.x=.06*bob+Math.sin(gait*2)*running*.3+through*.31
     this.face.pony.rotation.z=Math.sin(t*3.1+i)*.098+leanX*2
     this.face.blink(((t+i*1.163+1.29)%4.88)<.104 || (win && cheer>.92))
-    this.shade.scale.setScalar(1-jump*.71)
+    this.shade.scale.setScalar(1-jump*.49+prone*.24)
     const inv=this.root.scale.x
     const reach=p ? V(-p.reachX*sign/inv,p.reachY/inv,-p.reachZ*sign/inv) : V()
     for(const {dir:d,thigh,calf,sneaker,upper,lower} of this.limbs){
@@ -332,11 +345,14 @@ export class Athlete {
       const base=V(d*.126,-.04,0).applyMatrix4(spine.matrix)
       const ankle=V(d*(home?.213:.231)+stride*leanX,.094+jump+lift*.125,
         (home?.094*dir*d:-.085*d)+stride*.31-lift*.053)
+      ankle.y+=rise*(d===dir?.19:.24)
+      ankle.z+=rise*(d===dir?.19:-.43)
+      ankle.lerp(V(d*.19,.115+.08*extension,-.56+.17*brace*(d===dir?1:0)),prone)
       const knee=V().lerpVectors(base,ankle,.5)
       knee.z+=Math.sqrt(Math.max(.001,.315**2-base.distanceToSquared(ankle)*.25))*.84 + lift*.04
       knee.x+=d*.027
       thigh.move(base,knee); calf.move(knee,ankle)
-      sneaker.position.copy(ankle); sneaker.rotation.set(lift*.54+jump*.6-stride*.16,d*(home?.27:.31)-leanX,0)
+      sneaker.position.copy(ankle); sneaker.rotation.set(lift*.54+jump*.6-stride*.16+prone*.72,d*(home?.27:.31)-leanX,0)
       const shoulder = V(d*.221,.392,0).applyMatrix4(spine.matrix)
       let hand=V(d*.363,hip+.29+.02*bob,.286-stride*.17)
       let axis=V(d*.45,.81,.34).normalize()
@@ -351,20 +367,30 @@ export class Athlete {
         axis=win ? V(d*.357,.9,.05).normalize() : V(d*.321,-.678,.483).normalize()
       }
       if (d===dir) {
-        if (active) {
+        if (fall) {
+          hand.lerp(V(d*.36,.17,.42),brace)
+          hand.lerp(V(d*.39,.22+(1-prone)*.74,.84),extension)
+          axis.lerp(V(d*.55,.03,.84),brace).lerp(V(d*.07,-.05,1),extension).normalize()
+        } else if (active) {
           const power=V().subVectors(reach,shoulder).normalize()
           if (Math.abs(power.y)>.86) power.x += d*.20
           power.normalize()
           const intended=reach.clone().addScaledVector(power,-.683)
-          const follow=V(-d*.136,hip+(serveSwing?.58:.365),.421)
-          const followDir=V(-d*.854,serveSwing?.5:.102,.4).normalize()
+          const follow=slice?V(d*.34,hip+.55,.49):V(-d*.136,hip+(serveSwing?.58:.365),.421)
+          const followDir=slice?V(d*.36,.23,.9).normalize():V(-d*.854,serveSwing?.5:.102,.4).normalize()
           hand.lerp(follow,through).lerp(intended,impact)
           axis.lerp(followDir,through).lerp(power,impact).normalize()
         } else if (!home && !serve && !win && !loss && ball && ball.y>1.8 && p) {
           const prepare=clamp((3.6-Math.hypot(p.x-ball.x,p.z-ball.z))*.53,0,1)
           hand.lerp(V(d*.45,hip+.68,-.022),prepare)
           axis.lerp(V(d*.31,.71,-.5).normalize(),prepare).normalize()
+          hand.lerp(V(d*.38,hip+.81,-.16),coil)
+          axis.lerp(V(d*.11,.61,-.79),coil).normalize()
         }
+      } else if (fall) {
+        hand.lerp(V(d*.38,.10,.53),Math.max(prone,brace))
+      } else if(coil) {
+        hand.lerp(V(d*.43,hip+.73,.32),coil)
       } else if(active) {
         hand.lerp(V(d*.485,hip+.39,.165),impact).lerp(V(d*.326,hip+.15,-.112),through)
       }

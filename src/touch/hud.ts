@@ -1,5 +1,8 @@
-import { clamp, names, reasonText, teamOf, other, type State } from '../game/model'
-import { canReach } from '../game/sim'
+import { clamp, reasonText, teamOf, other, type State } from '../game/model'
+import {
+  canReach, diveTarget, diveTime, jumpCost, jumpWindow, receiving,
+  recoveryTime, strokeName, timingText
+} from '../game/technique'
 import { Paint, lime, ink, glass, white, ice, tau } from './paint'
 import { clock } from './menus'
 import type { Stage } from '../visuals/stage'
@@ -7,7 +10,8 @@ import type { Stage } from '../visuals/stage'
 function scoreboard(p: Paint, s: State) {
   const {rules,team,net} = p.g
   const x = 15, y = 12
-  p.rect(x,y,146,85,13,glass,'rgba(174,219,255,.50)')
+  const me = s.players[p.g.me]
+  p.rect(x,y,146,p.g.techniques?106:85,13,glass,'rgba(174,219,255,.50)')
   p.text((rules.doubles?'双打':'单打')+' · '+rules.target+' 分',x+11,y+15,12,ice,'left')
   p.text(clock(s.elapsed),x+135,y+15,12,ice,'right')
   for (let i=0;i<2;i++) {
@@ -19,6 +23,15 @@ function scoreboard(p: Paint, s: State) {
     else p.text(i?'对方':'我方',x+22,yy,15,white,'left')
     if (teamOf(s.serve)===side) p.icon('feather',x+(player?103:80),yy,17,lime)
     p.text(s.score[side],x+132,yy,22,white,'right')
+  }
+  if (p.g.techniques) {
+    const energy=clamp(me.stamina,0,100)
+    const tint=energy<jumpCost?'#ff9a66':lime
+    p.text('体力',x+10,y+91,11,ice,'left')
+    p.rect(x+39,y+88,72,6,3,'#3c597a')
+    if (energy>0) p.rect(x+39,y+88,.72*energy,6,3,tint)
+    p.rect(x+38+.72*jumpCost,y+87,2,8,1,'#102748')
+    p.text(Math.floor(energy),x+135,y+91,12,tint,'right')
   }
   const pauseX=p.l.pauseX
   p.round('pause','pause',pauseX,y+21,20)
@@ -40,9 +53,16 @@ function scoreboard(p: Paint, s: State) {
     }
   }
   if (s.phase==='rally' && s.flight && s.flight.time<.89) {
-    p.rect(x,y+92,146,30,10,'rgba(7,30,66,.87)')
-    p.text(names[s.flight.stroke],x+12,y+108,13,white,'left')
-    p.text(s.speed+' km/h',x+134,y+108,13,lime,'right')
+    const grade=s.last===p.g.me&&p.g.prefs.cues&&me.timing
+    const yy=y+(p.g.techniques?126:105)
+    p.rect(x,yy-14,146,28,10,'rgba(7,30,66,.90)')
+    if (grade) {
+      const color=grade==='perfect'?lime:grade==='good'?ice:'#ffb483'
+      p.rect(x+5,yy-9,31,18,6,color)
+      p.text(me.technique==='dive'?'极限':timingText[grade],x+20.5,yy+.5,11,ink)
+    }
+    p.text(strokeName(s),x+(grade?41:11),yy+.5,12,white,'left',true,grade?46:66)
+    p.text(s.speed+' km/h',x+138,yy+.5,12,lime,'right',true,grade?48:63)
   }
   if (s.combo>1 && s.phase==='rally') {
     const xx=p.l.w/2
@@ -60,7 +80,8 @@ function playerTags(p:Paint, stage:Stage, s:State) {
   for(let offset=0;offset<(net.room?s.players.length:1);offset++) {
     const i=(me+offset)%s.players.length, mine=i===me, player=s.players[i]
     const seat=net.room?.seats[i]
-    const tag=stage.project(player.x,2.16,player.z,me)
+    if (player.jump || player.swing && player.reachY>2.1) continue
+    const tag=stage.project(player.x,player.dive?1.72:2.16,player.z,me)
     const name=!seat?'我':mine?'我 · '+seat.name:seat.bot?
       (net.room?.standIns?.includes(i)?'代打 · ':'AI · ')+seat.name:seat.name
     p.c.font='bold 12px sans-serif'
@@ -90,10 +111,14 @@ function playerTags(p:Paint, stage:Stage, s:State) {
   }
 }
 
-function sticks(p: Paint, s: State, ready: boolean) {
+function sticks(p: Paint, s: State, ready: boolean, jump: boolean) {
+  const me=s.players[p.g.me]
+  const remaining=me.dive ? me.dive/diveTime : (me.recovery||0)/recoveryTime
+  const aim=p.g.aimHint
+  const current=aim && s.hits===aim.hits && s.tick<aim.until
   for (const pad of p.l.pads) {
     const {x,y,action}=pad
-    const down=p.g.isDown(action)
+    const down=p.g.isDown(action) && (action==='stick'||!remaining)
     const r=pad.r-(down && action!=='stick'?3:0)
     if (action==='stick') {
       const {x:dx,y:dy}=p.g.stick
@@ -113,53 +138,81 @@ function sticks(p: Paint, s: State, ready: boolean) {
     }
     const auto=action==='auto', smash=action==='smash'
     const serving=s.phase==='serve' && s.serve===p.g.me
-    const title=auto?(serving?'发球':'击球'):smash?'杀球':action==='clear'?'高远':serving?'短发':'吊球'
+    const title=auto?(serving?'发球':'击球'):smash?(!serving&&current&&aim.feint?'假吊':jump?'跳杀':'杀球'):action==='clear'?'高远':serving?'短发':'吊球'
     const bg=auto?lime:smash?'#fb653b':'rgba(7,35,74,.85)'
     const fg=auto?ink:white
-    if (ready && auto) {
+    if (ready && auto && !jump) {
       p.dot(x,y,r+6,'rgba(213,255,69,.24)',white,2.5)
       p.dot(x,y,r+10,undefined,'rgba(220,255,98,.54)',2)
+    }
+    if (jump && smash) {
+      p.dot(x,y,r+6,'rgba(255,140,38,.34)',lime,2.5)
+      p.dot(x,y,r+10,undefined,'rgba(255,227,119,.68)',1.5)
     }
     p.dot(x,y+3,r,'rgba(5,22,56,.40)')
     p.dot(x,y,r,down?white:bg,auto?'#efffa0':smash?'#ffd492':'rgba(203,238,255,.86)',1.7)
     const k=p.l.factor
     p.icon(action,x,y-(auto?12:9)*k,(auto?26:19)*k,down?ink:fg)
     p.text(title,x,y+(auto?14:10)*k,(auto?20:14)*k,down?ink:fg)
+    if (p.g.techniques && (auto || down)) {
+      const col=ink
+      for (const side of [-1,1]) {
+        const on=current && aim.aim===side
+        p.c.globalAlpha=on?1:.52
+        p.icon(side<0?'back':'next',x+side*r*.76,y-2,(on?18:13)*k,col)
+        p.c.globalAlpha=1
+      }
+    }
+    if(remaining>0){
+      p.dot(x,y,r,'rgba(4,24,54,.32)')
+      p.dot(x,y,r+2,undefined,'#f4fbff',2.7,-tau/4,tau*(remaining-.25))
+    }
   }
 }
 
 export function playing(p: Paint, stage: Stage) {
   const s=p.g.state!, {w,h}=p.l
-  const {me:index,team}=p.g
+  const {me:index,team,aimHint:aim}=p.g
   const me=s.players[index]
-  const receiving=s.phase==='rally' && teamOf(s.last)!==team && (s.flight?.stroke!=='serve' || s.receive===index)
-  const ready=receiving && canReach(me,s.ball)
-  const soon=receiving && s.chase===index && s.flight && s.flight.duration-s.flight.time<.50
-  const hint=p.g.prefs.cues && !!(ready || soon)
+  const incoming=receiving(s,index) && !me.recovery && !me.dive
+  const ready=incoming && canReach(me,s.ball)
+  const soon=incoming && s.chase===index && s.flight && s.flight.duration-s.flight.time<.53
+  const jump=p.g.techniques && p.g.prefs.cues && jumpWindow(s,me)
+  const dive=p.g.techniques && incoming && !!diveTarget(s,me,true)
+  const hint=p.g.prefs.cues && !!(ready || soon || jump || dive)
+  const aiming=aim&&aim.hits===s.hits&&s.tick<aim.until&&(aim.aim||s.phase!=='serve')
   const serve=s.phase==='serve'
   const center=w/2
   if (s.phase!=='point')playerTags(p,stage,s)
   scoreboard(p,s)
-  sticks(p,s,hint)
+  sticks(p,s,hint,jump)
   if (s.phase==='point') {
     const win=s.winner===team
     const yy=h*.41
     p.rect(center-117,yy-44,234,88,16,'rgba(4,24,53,.92)',win?lime:'#ffae77',1.4)
     p.text(win?'我方得分  +1':'对方得分  +1',center,yy-12,23,win?lime:'#ffb581')
     p.text((s.reason?reasonText[s.reason]:'得分')+'  ·  '+s.combo+' 拍',center,yy+19,14)
+  } else if (aiming && !me.dive) {
+    const message=aim.feint&&!serve?'假杀真吊':aim.aim<0?'瞄准左侧':'瞄准右侧'
+    p.rect(center-78,h-45,156,32,16,'#102a48',lime,1.6)
+    if(aim.aim) p.icon(aim.aim<0?'back':'next',center+aim.aim*55,h-29,24,lime)
+    p.text(message,center,h-28,14,lime)
+  } else if (me.dive) {
+    p.rect(center-58,h-45,116,32,16,glass)
+    p.text(me.dive>.46?'扑救':'起身中',center,h-28,14,ice)
   } else if (serve || hint) {
     const message=serve ? s.serve===index?(p.l.mirrored?'点击左侧「发球」':'点击右侧「发球」'):teamOf(s.serve)===team?'队友发球':s.receive===index?'准备接发球':'队友接发球'
-      : ready?'现在击球！':'准备回击'
-    const bw=serve?166:118
-    p.rect(center-bw/2,h-45,bw,32,16,ready?lime:glass,ready?white:'rgba(184,219,255,.55)')
-    p.text(message,center,h-28,14,ready?ink:white)
+      : jump?'点跳杀 · 下滑假吊':dive?'点按救球！':ready?'现在击球！':'准备回击'
+    const bw=serve||jump?166:118, go=ready||jump||dive
+    p.rect(center-bw/2,h-45,bw,32,16,go?lime:glass,go?white:'rgba(184,219,255,.55)')
+    p.text(message,center,h-28,14,go?ink:white)
     if (serve && s.limit>0) {
       const left=Math.max(0,Math.ceil(s.limit-s.timer))
       p.rect(center-45,h-76,90,24,12,glass)
       p.text('发球 '+left+' s',center,h-63,13,left<=5?'#ff9967':ice)
     }
   }
-  if(!p.g.prefs.guided&&(serve || (receiving&&!hint))){
+  if(!p.g.prefs.guided&&!aiming&&(serve || (incoming&&!hint))){
     const y=h-(serve&&s.limit>0?115:81)
     const message=serve&&s.serve===index?(p.g.prefs.assist?'拖动摇杆移动，松开自动追球':'拖动摇杆移动到落点附近'):'脚下白圈亮起时点「击球」'
     p.rect(center-113,y,226,32,16,'rgba(5,32,62,.94)','#73b2de')

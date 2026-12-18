@@ -1,6 +1,6 @@
 import { icon, square, esc, mode, duration, fmt } from './ui'
-import { teamOf, reasonText, names, type State } from '../game/model'
-import { canReach } from '../game/sim'
+import { teamOf, reasonText, type State } from '../game/model'
+import { canReach, diveTarget, jumpCost, jumpWindow, strokeName, timingText } from '../game/technique'
 import type { Prefs, Session } from './prefs'
 import type { Stage } from '../visuals/stage'
 
@@ -13,6 +13,7 @@ export class HUD {
   private labels:HTMLElement[]=[]
   private points:HTMLElement[]=[]
   private rows:HTMLElement[]=[]
+  private meters:HTMLElement[]=[]
   private time:HTMLElement
   private shots:HTMLElement
   private speed:HTMLElement
@@ -42,16 +43,20 @@ export class HUD {
     </div>
     <div class="player-labels">${seats.map((seat,i)=>`<div data-i="${i}" class="label team${teamOf(i)} ${i===me?'my-label':i===second?'p2-label':''}">
       ${i===me?(second!==-1?'P1':'我'):i===second?'P2':(seat.bot?icon('Bot',13):'')+esc(seat.name)}</div>`).join('')}</div>
-    <div class="rally-info"><div class="shots" hidden></div><div class="speed" hidden></div></div>
+    <div class="rally-info">
+      ${(second!==-1?[me,second]:[me]).map((_,i)=>`<div class="energy"><span>${second!==-1?'P'+(i+1)+' ':''}体力</span><i><em></em></i><b>100</b></div>`).join('')}
+      <div class="shots" hidden></div><div class="speed" hidden></div>
+    </div>
     <div class="point" hidden></div><div class="service-prompt" hidden></div><div class="swing-tip" hidden></div>
     <div class="control-hints">
       <span>${key('WASD')} 移动</span><span>${key('空格')} 击球</span>
-      <span>${key('J')} 高远</span><span>${key('K')} 吊球</span><span>${key('L')} 杀球</span>
+      <span>${key('J')} 高远</span><span>${key('K')} 吊球</span><span>${key('L')} 杀球</span><span>${key('I')} 假吊</span>
       <span class="dash">${key('Shift')}<b>冲刺</b></span>
-      ${second!==-1?`<span class="p-two">P2　方向键移动 · 回车击球 · , . / 切换球路</span>`:''}
+      ${second!==-1?`<span class="p-two">P2　方向键移动 · 回车击球 · , . / 切换球路 · M 假吊</span>`:''}
     </div>`
     this.labels=Array.from(root.querySelectorAll('.label'));this.rows=[qs(root,'#side0'),qs(root,'#side1')]
     this.points=this.rows.map(el=>qs(el,'b'))
+    this.meters=Array.from(root.querySelectorAll('.energy'))
     this.time=qs(root,'time');this.serve=qs(root,'.service-prompt');this.point=qs(root,'.point')
     this.speed=qs(root,'.speed');this.shots=qs(root,'.shots')
     this.ping=qs(root,'#ping');this.controls=qs(root,'.control-hints')
@@ -62,6 +67,14 @@ export class HUD {
     const {me,seats,second,rules}=this.session
     const own=teamOf(me),serving=s.phase==='serve',point=s.phase==='point',rally=s.phase==='rally'
     field(this.time,duration(s.elapsed))
+    this.meters.forEach((bar,n)=>{
+      const p=s.players[n?second:me],value=Math.floor(p.stamina??100)
+      mark(bar,Number.isFinite(p.stamina))
+      field(qs(bar,'b'),String(value))
+      qs(bar,'em').style.width=value+'%'
+      bar.classList.toggle('low',value<jumpCost)
+      field(qs(bar,'span'),(second!==-1?'P'+(n+1)+' ':'')+(p.dive?'扑救':p.recovery?'收拍':'体力'))
+    })
     if(!this.ping.hidden)field(this.ping,ping>=0?ping+' ms':'联机')
     if(this.lastSound!==prefs.sound) {
       const sound=qs(this.root,'[data-act="sound"]')
@@ -84,10 +97,10 @@ export class HUD {
       const p=s.players[i],label=this.labels[i]
       if(!p||!label)continue
       const local=i===me||i===second
-      const {x,y}=stage.project(p.x,2.15,p.z,me)
+      const {x,y}=stage.project(p.x,p.dive?1.71:2.15,p.z,me)
       const overlaps=placed.some(pt=>Math.abs(x-pt.x)<85&&Math.abs(y-pt.y)<36)
       const nearBall=rally&&Math.abs(x-orb.x)<67&&Math.abs(y-15-orb.y)<47
-      const show=prefs.labels && !point&&!nearBall&&!overlaps&&(local||serving||rules.doubles)
+      const show=prefs.labels && !point&&!nearBall&&!overlaps&&!p.jump&&!(p.swing&&p.reachY>2.1)&&(local||serving||rules.doubles)
       mark(label,show)
       if(show){
         placed.push({x,y});label.style.left=x.toFixed(1)+'px';label.style.top=y.toFixed(1)+'px'
@@ -121,12 +134,15 @@ export class HUD {
     }
     const chase=s.chase,lead=s.players[chase]
     const localChase=chase===me||chase===second
-    const windowOpen=rally&&lead&&canReach(lead,s.ball)
-    const tip=!!(rally&&prefs.cues&&localChase&&lead&&s.flight&&(s.flight.duration-s.flight.time<.52||windowOpen))
+    const jump=lead&&jumpWindow(s,lead), dive=lead&&diveTarget(s,lead,true)
+    const windowOpen=rally&&lead&&(jump||dive||canReach(lead,s.ball))
+    const tip=!!(rally&&prefs.cues&&localChase&&lead&&!lead.recovery&&!lead.dive&&s.flight&&(s.flight.duration-s.flight.time<.53||windowOpen))
     mark(this.assist,tip)
     if(tip){
       this.assist.classList.toggle('go',!!windowOpen)
-      field(this.assist,(chase===second?'P2 · 回车':second!==-1?'P1 · 空格':'空格')+(windowOpen?'  击球！':'  准备接球'))
+      const who=second!==-1?(chase===second?'P2 · ':'P1 · '):''
+      const key=chase===second?'回车':'空格'
+      field(this.assist,who+(jump?(chase===second?'/ 跳杀 · M 假吊':'L 跳杀 · I 假吊'):key+(dive?'  扑救！':windowOpen?'  击球！':'  准备接球')))
     }
     const active=!!(s.flight&&(rally||point))
     mark(this.shots,active&&s.combo>1)
@@ -135,7 +151,9 @@ export class HUD {
       this.lastHits=s.hits
       this.shots.innerHTML=`<b>${fmt(s.combo)}</b><span>回合拍数</span>`
       this.speed.classList.toggle('smash',s.flight?.stroke==='smash')
-      this.speed.innerHTML=`<strong>${names[s.flight!.stroke]}</strong><b>${s.speed}</b><small>km/h</small>`
+      const prev=s.players[s.last]
+      const grade=prefs.cues&&(s.last===me||s.last===second)&&prev.timing
+      this.speed.innerHTML=`<strong>${strokeName(s)}${grade?' · '+(prev.technique==='dive'?'极限':timingText[grade]):''}</strong><b>${s.speed}</b><small>km/h</small>`
     }
     const cool=s.players[me].cool
     field(this.cooldown,cool>0?cool.toFixed(1)+'s':'冲刺')

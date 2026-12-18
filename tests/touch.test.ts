@@ -30,7 +30,7 @@ function advance(g:TouchGame,frames:number) {
 }
 
 test('launch shows just the latest announcement once, independently of preferences and other players',()=>{
-  for(const previous of [undefined, '0.1.0', '0.4.1', 'broken', {version:clientVersion}]) {
+  for(const previous of [undefined, '0.1.0', '0.4.1', '0.5.0', 'broken', {version:clientVersion}]) {
     const {host,saved}=fixture()
     saved.set(announcementKey,previous)
     saved.set(preferenceKey,{sound:false})
@@ -221,6 +221,66 @@ test('the three alternate shot contacts queue their own stroke and a short serve
     advance(g,30)
     assert.equal(g.match!.controls[0].input.seq,1)
   }
+})
+
+test('all four pads swipe in screen coordinates while the other hand moves oppositely, with mirrored controls',()=>{
+  for(const leftHanded of [false,true])for(const controlSize of [0,1,2] as const){
+    const l=new Layout(phone.screen,{leftHanded,controlSize})
+    const stick=l.pads[0]
+    for(const shot of l.pads.slice(1))for(const sign of [-1,1]){
+      const {game:g}=fixture()
+      g.act('play')
+      const m=g.match!, c=m.controls[0]
+      const start=point(shot.x+5,shot.y,3)
+      const joystick=point(stick.x-sign*stick.r*.76,stick.y,0)
+      const drag=point(shot.x+sign*30,shot.y+4,3)
+      g.touch('start',[start,joystick],l,[])
+      g.touch('move',[point(shot.x+7,shot.y+3,3)],l,[])
+      assert.equal(c.swipe,0,'small touches remain taps')
+      g.touch('move',[drag],l,[])
+      assert.equal(g.aimHint?.aim,sign)
+      assert.equal(c.input.x,-sign)
+      assert.equal(c.swipe,sign)
+      g.touch('end',[drag],l,[])
+      assert.equal(c.held,false)
+      assert.equal(c.input.seq,1)
+      assert.ok(g.isDown('stick'))
+      advance(g,44)
+      const landing=m.s.flight!.to
+      assert.ok(landing.x<0,'serve must cross diagonally')
+      assert.equal(Math.abs(landing.x)>1.5,sign===-1,'swipe overrides the moving stick')
+      assert.equal(Math.abs(landing.z)<3,shot.action==='drop')
+      assert.equal(c.swipe,0)
+    }
+  }
+})
+
+test('a swipe can finish outside the pad, change lanes, cancel or finish in a single end event',()=>{
+  const {game:g}=fixture()
+  g.act('play')
+  const c=g.match!.controls[0]
+  g.touch('start',[pad('smash',1)],phone,[])
+  g.touch('move',[pad('smash',1,-20,35)],phone,[])
+  assert.equal(c.feint,true)
+  assert.equal(c.swipe,-1)
+  g.touch('move',[pad('smash',1,24,35)],phone,[])
+  assert.equal(c.swipe,1)
+  g.touch('cancel',[pad('smash',1)],phone,[])
+  assert.equal(g.aimHint,undefined)
+  assert.equal(c.request,'')
+  assert.equal(c.feint,false)
+  g.touch('start',[pad('clear',2)],phone,[])
+  g.touch('end',[pad('clear',2,-79)],phone,[])
+  assert.equal(c.swipe,-1)
+  assert.equal(c.request,'clear')
+  assert.equal(c.input.seq,2)
+  advance(g,43)
+  assert.equal(g.state!.hits,1)
+  assert.ok(g.state!.flight!.to.x < -1.6)
+  assert.ok(g.state!.players[0].recovery>0)
+  g.touch('start',[pad('smash',3)],phone,[])
+  g.touch('end',[pad('smash',3)],phone,[])
+  assert.equal(c.input.seq,2,'recovery blocks a second input edge')
 })
 
 test('a menu tap must finish inside its target, and pause freezes time until explicit resume',()=>{

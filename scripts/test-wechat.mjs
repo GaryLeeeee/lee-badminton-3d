@@ -69,7 +69,8 @@ async function testWx() {
   const first=await status(), version=first.data['feather-announcement-v1']
   assert.match(version,/^\d+\.\d+\.\d+$/)
   await check('更新公告','V'+version,'知道了')
-  if(version==='0.5.0')assert.ok(first.labels.some(text=>text.includes('单打、双打均改为 11 分制')))
+  assert.equal(version,'0.6.0')
+  await check('滑动瞄准与跳杀','滑动瞄准','跳杀与假吊','极限扑救')
   assert.ok(!first.labels.some(label=>/较新版本|更早版本|历史版本|^\s*\d+\s*\/\s*\d+\s*$/.test(label)))
   await capture(p,'wx-announcement')
   await p.evaluate(()=>{const g=globalThis.probe;g.tap(220,310);g.tap(620,310)})
@@ -123,7 +124,7 @@ async function testWx() {
     const g=globalThis.probe
     g.choose('辅助跑位');g.choose('比赛镜头');g.choose('操作指南')
   })
-  await check('知道了')
+  await check('知道了','时机','瞄准','跳杀','假吊','扑救')
   await capture(p,'wx-guide')
   await p.evaluate(()=>{
     const g=globalThis.probe
@@ -327,6 +328,65 @@ async function matchFrameRate(version) {
   console.log('Actual WebGL draws over 24 callbacks at 120 Hz:',result.counts,'for 30/45/60 FPS with no native cap')
 }
 
+// Use a repeatable opening serve, then drive only visible controls and the
+// virtual clock. These are screenshots of the same bundle imported into wx.
+async function testTechniques(version) {
+  for(const mode of ['jump','feint','dive']){
+    const p=await pageFor(844,390)
+    await bootWx(p,bundle,page=>page.evaluate(({version,manual})=>{
+      const wx=globalThis.hostArgs[0]
+      wx.setStorageSync('feather-announcement-v1',version)
+      wx.setStorageSync('badminton.touch.v1',{assist:!manual,guided:true})
+    },{version,manual:mode==='dive'}))
+    const checkpoint=async (ms,name,...expected)=>{
+      const status=await p.evaluate(ms=>{
+        const g=globalThis.probe
+        g.advance(ms)
+        return g.status()
+      },ms)
+      assert.deepEqual(status.problems,[])
+      for(const word of expected)assert.ok(status.labels.includes(word),mode+' '+name+' missing '+word+' in '+status.labels.join(' / '))
+      await capture(p,'wx-'+mode+'-'+name)
+    }
+    await p.evaluate(()=>{
+      const g=globalThis.probe, random=Math.random
+      Math.random=()=>132345.25/4294967296
+      try { g.choose('开始比赛') } finally { Math.random=random }
+      g.choose('发球')
+      let clock=40
+      g.advance=time=>{
+        while(clock<time){
+          const dt=Math.min(80,time-clock)
+          g.step(dt);clock+=dt
+        }
+      }
+    })
+    if(mode==='dive'){
+      await p.evaluate(()=>{
+        const g=globalThis.probe
+        // Move toward the baseline but leave one arm's length to the side.
+        g.advance(1840);g.event('Start',[1,128,337]);g.advance(2280);g.event('End',[1,128,337])
+        g.advance(2840);g.event('Start',[2,725,307]);g.advance(2920);g.event('End',[2,725,307])
+      })
+      await checkpoint(3360,'save','极限','扑救','回合  3 拍')
+      await checkpoint(3640,'rise','起身中')
+      await checkpoint(4020,'standing','击球')
+      assert.ok(!await p.evaluate(()=>globalThis.probe.status().labels.includes('起身中')))
+    }else{
+      await checkpoint(2600,'cue','体力','跳杀')
+      await p.evaluate(feint=>{
+        const g=globalThis.probe, x=feint?751:692, y=feint?251:214
+        g.event('Start',[2,726,215]);g.event('Move',[2,x,y]);g.advance(2680);g.event('End',[2,x,y])
+      },mode==='feint')
+      await checkpoint(2680,'aim',mode==='feint'?'假杀真吊':'瞄准左侧')
+      // Allow the HUD's 30 ms paint interval to elapse after the contact.
+      await checkpoint(2880,'hit','回合  3 拍',mode==='feint'?'假杀真吊':'跳杀')
+    }
+    await p.close()
+  }
+  console.log('WeChat techniques: swipe, jump, feint, diving save and recovery OK')
+}
+
 async function browserPreview(version) {
   const p=await pageFor(740,360)
   await p.goto(pathToFileURL('dist/touch.html').href)
@@ -349,6 +409,7 @@ async function browserPreview(version) {
 }
 try {
   const version=await testWx()
+  await testTechniques(version)
   await touchSettings(version)
   await matchFrameRate(version)
   await browserPreview(version)
