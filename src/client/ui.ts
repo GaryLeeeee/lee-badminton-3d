@@ -4,13 +4,13 @@ import {
   Pencil, X, SlidersHorizontal, Wifi, Network, CircleHelp, Play, Bot, CircleUserRound, Plus,
   Moon, Sun, Sunset, Pause, Copy, RefreshCw, Check, Crown, Trash2, ArrowRightLeft, Gamepad2,
   Signal, Link, LogOut, Trophy, RotateCcw, Zap, MapPin, Shuttlecock, Timer, House,
-  CircleAlert, Monitor, MoveRight, UserRoundPlus, CheckCheck, LoaderCircle, Radio, ShieldCheck
+  Target, CircleAlert, Monitor, MoveRight, UserRoundPlus, CheckCheck, LoaderCircle, Radio, ShieldCheck
 } from 'lucide'
 import {type Prefs, type Session, localSeats, offline} from './prefs'
 import {skills,venues,teamOf,type Rules,type State} from '../game/model'
 import {canStart,type Room,type RoomCard} from '../game/protocol'
 
-const icons={Volume2,VolumeX,Settings,Maximize,Minimize,UserRound,UsersRound,ArrowLeft,ArrowRight,ChevronRight,ChevronLeft,ChevronsRight,Keyboard,Pencil,X,SlidersHorizontal,Wifi,Network,CircleHelp,Play,Bot,CircleUserRound,Plus,Moon,Sun,Sunset,Pause,Copy,RefreshCw,Check,Crown,Trash2,ArrowRightLeft,Gamepad2,Signal,Link,LogOut,Trophy,RotateCcw,Zap,MapPin,Shuttlecock,Timer,House,CircleAlert,Monitor,MoveRight,UserRoundPlus,CheckCheck,LoaderCircle,Radio,ShieldCheck}
+const icons={Volume2,VolumeX,Settings,Maximize,Minimize,UserRound,UsersRound,ArrowLeft,ArrowRight,ChevronRight,ChevronLeft,ChevronsRight,Keyboard,Pencil,X,SlidersHorizontal,Wifi,Network,CircleHelp,Play,Bot,CircleUserRound,Plus,Moon,Sun,Sunset,Pause,Copy,RefreshCw,Check,Crown,Trash2,ArrowRightLeft,Gamepad2,Signal,Link,LogOut,Trophy,RotateCcw,Zap,MapPin,Shuttlecock,Timer,House,CircleAlert,Monitor,MoveRight,UserRoundPlus,CheckCheck,LoaderCircle,Radio,ShieldCheck,Target}
 export type Icon = keyof typeof icons
 export function esc(str:string) {
   return str.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -57,7 +57,8 @@ export function home(p:Prefs){
       <button class="${!d?'chosen':''}" data-act="mode:0" aria-pressed="${!d}">${icon('UserRound',22,2.5)}<strong>单打</strong><small>1V1</small></button>
       <button class="${d?'chosen':''}" data-act="mode:1" aria-pressed="${d}">${icon('UsersRound',24,2.5)}<strong>双打</strong><small>2V2</small></button>
     </div>
-    <button class="start launch" data-act="start"><span class="play-symbol">${icon('Play',21,2.5)}</span><strong>快速开赛</strong><span class="chevs">${icon('ChevronsRight',30,3.2)}</span></button>
+    <div class="home-play"><button class="start launch" data-act="start"><span class="play-symbol">${icon('Play',21,2.5)}</span><strong>快速开赛</strong></button>
+    <button class="start train" data-act="training">${icon('Target',24,2.5)}<strong>训练场</strong></button></div>
     <button class="start join" data-act="lan">${icon('Network',26,2.15)}<strong>局域网联机</strong>${icon('ChevronRight',23,2.7)}</button>
     <button class="configLink" data-act="setup">${icon('SlidersHorizontal',17,2.25)}<strong>对战设置</strong><span>${small}</span>${icon('ChevronRight',15)}</button>
   </div>
@@ -67,7 +68,7 @@ export function home(p:Prefs){
     ${square('venue:1','下一个球场','ChevronRight',20)}</div>
   </footer></section>`
 }
-function panel(tag:string,title:string,content:string,cls='',close='dismiss') {
+export function panel(tag:string,title:string,content:string,cls='',close='dismiss') {
   return `<div class="veil"><section class="panel ${cls}" role="dialog" aria-modal="true" aria-label="${title}">
   <div class="panel-title"><div><small>${tag}</small><h2>${title}</h2></div>${close?square(close,'关闭','X',22):''}</div>${content}</section></div>`
 }
@@ -193,14 +194,14 @@ export function lobby(room:Room,id:string,info:NetworkInfo,addr:string) {
       button('ready',me.ready?'取消准备':'准备',me.ready?'RotateCcw':'Check',me.ready?'secondary':'primary')}
   </div></div>`,'lobby-panel','exitRoom')
 }
-export function paused(session:Session,remote:boolean) {
-  return panel('TIME OUT',remote?'比赛菜单':'已暂停',`
+export function paused(session:Session,remote:boolean,training=false) {
+  return panel('TIME OUT',training?'训练暂停':remote?'比赛菜单':'已暂停',`
   ${remote?'<p class="note">其他玩家仍在比赛中，房主可以暂停全场。</p>':''}
   <div class="stack">
-    ${button('resume','继续比赛','Play')}
+    ${button('resume',training?'继续训练':'继续比赛','Play')}
     ${button('help','操作指南','Keyboard','secondary')}
     ${button('settings','游戏设置','Settings','secondary')}
-    ${session.online?button('backRoom',remote?'退出房间':'返回房间',remote?'LogOut':'ArrowLeft','neutral'):button('again','重新开始','RotateCcw','secondary')+button('quit','返回主菜单','House','neutral')}
+    ${training?button('train-finish','结束并统计','Check','neutral'):session.online?button('backRoom',remote?'退出房间':'返回房间',remote?'LogOut':'ArrowLeft','neutral'):button('again','重新开始','RotateCcw','secondary')+button('quit','返回主菜单','House','neutral')}
   </div>`,'small-panel','resume')
 }
 export function confirmPanel(title:string,message:string,act:string) {

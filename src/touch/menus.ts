@@ -15,7 +15,7 @@ export function home(p: Paint) {
   const {w, h, full} = l
   const x = Math.max(22, w * .055), y = (h - 390) / 2
   const width = Math.min(334, w * .405)
-  const shade = c.createLinearGradient(full.x, 0, full.w * .615, h * .23)
+  const shade = c.createLinearGradient(full.x, 0, full.w * (rules.doubles?.54:.615), h * .23)
   shade.addColorStop(0,'rgba(3,21,57,.98)'); shade.addColorStop(.42,'rgba(4,35,83,.92)')
   shade.addColorStop(.70,'rgba(4,40,91,.72)'); shade.addColorStop(1,'rgba(4,44,91,0)')
   p.rect(full.x,full.y,full.w,full.h,0,shade)
@@ -61,8 +61,14 @@ export function home(p: Paint) {
     p.text(i?'2V2':'1V1',xx+modeW*.80,yy+27,12,active?'#1a69af':'#a4d5ff')
     if (active) p.rect(xx+modeW/2-16,yy+42,32,3,2,'#1674cf')
   }
-  p.button('play','开始比赛',x,y+215,width,51,true,'play',22)
-  p.icon('dash',x+width-22,y+241,20,'#558327')
+  const startW=Math.round(width*.61),trainX=x+startW+10,trainW=width-startW-10
+  p.button('play','开始比赛',x,y+215,startW,51,true,'play',21)
+  const press=g.isDown('training')?2:0
+  p.target('training',trainX,y+215,trainW,51)
+  p.rect(trainX,y+218,trainW,51,14,'#12768a')
+  p.rect(trainX,y+215+press,trainW,51,14,press?'#31c7ce':'#54edf0','#acffff')
+  p.icon('target',trainX+trainW/2-32,y+240+press,22,ink)
+  p.text('训练场',trainX+trainW/2+12,y+241+press,17,ink)
   const cy=y+300
   for(const action of ['friends','arena'] as const){
     const ranked=action==='arena', xx=ranked?x+modeW+10:x
@@ -215,7 +221,8 @@ export function tutorial(p: Paint) {
 
 export function pauseMenu(p: Paint) {
   const online=!!p.g.net.room, guest=online && !p.g.net.host
-  const {x,y}=p.panel(444,374,guest?'比赛菜单':'比赛暂停',guest?'LIVE':'TIME OUT','resume')
+  const training=p.g.training
+  const {x,y}=p.panel(444,374,training?'训练暂停':guest?'比赛菜单':'比赛暂停',guest?'LIVE':'TIME OUT','resume')
   controlsButton(p,x+444,y)
   const {assist,sound,cues,camera}=p.g.prefs
   const toggles:[Action,string,string,boolean][]=[
@@ -230,8 +237,13 @@ export function pauseMenu(p: Paint) {
     p.text(mode,xx+177,yy+21,15,on?lime:ice,'right')
   })
   hitSoundSwitch(p,x+22,y+156,400)
-  p.button('resume','继续比赛',x+22,y+209,400,49,true,'play',19)
+  p.button('resume',training?'继续训练':'继续比赛',x+22,y+209,400,49,true,'play',19)
   p.button('help','操作指南',x+22,y+271,195,42,false,'help',15)
+  if(training){
+    p.button('train-finish','结束并统计',x+227,y+271,195,42,false,'chart',15)
+    p.text('只统计已落地的球，完整闯关才能评星。',x+222,y+339,14,ice)
+    return
+  }
   if (online) p.text(guest?'比赛仍在进行':'球友正在等你继续',x+324,y+293,14,lime)
   else p.button('play','重新开始',x+227,y+271,195,42,false,'restart',15)
   p.target('quit',x+100,y+317,244,44)

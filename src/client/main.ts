@@ -1,7 +1,10 @@
 import './main.css'
 import { Stage } from '../visuals/stage'
 import { Match } from '../game/sim'
-import { STEP, teamOf, userName, type Rules, type Skill, type State, type Input, type Seat } from '../game/model'
+import { Training } from '../game/training'
+import { TrainingCenter } from '../game/training-center'
+import * as practice from './training'
+import { STEP, teamOf, userName, type Rules, type Skill, type Input, type Seat } from '../game/model'
 import { parseInvite } from '../game/protocol'
 import { localSeats, readPrefs, savePrefs, type Session, offline } from './prefs'
 import { Keyboard } from './input'
@@ -12,10 +15,14 @@ import * as view from './ui'
 
 const get=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as E
 const prefs=readPrefs()
+const gym=new TrainingCenter({
+  read:key=>JSON.parse(localStorage.getItem(key)??'null'),
+  save:(key,data)=>localStorage.setItem(key,JSON.stringify(data))
+})
 const sound=new Sound(prefs.sound,prefs.realHits)
 const ui=get('ui'),popup=get('popup'),loading=get('loading'),canvas=get<HTMLCanvasElement>('court')
 type Page='home'|'lan'|'room'|'game'|'result'
-type Modal='setup'|'help'|'profile'|'pause'|'settings'|'confirm'|'copy'
+type Modal='setup'|'help'|'profile'|'pause'|'settings'|'confirm'|'copy'|'training'|'training-log'
 let stage:Stage
 let page:Page='home'
 let dialogs:Modal[]=[]
@@ -42,6 +49,7 @@ function input(which:number,cmd:Input){
   if(!session||page!=='game')return
   const i=which===0?session.me:session.second
   if(i<0)return
+  if(solo instanceof Training&&solo.s.phase==='serve'&&cmd.hit)cmd={...cmd,hit:''}
   if(solo)solo.setInput(i,cmd)
   if(session.online&&net.online&&which===0)net.send({type:'input',input:cmd,round})
 }
@@ -49,10 +57,10 @@ function shutdown(){
   keys.reset();session=undefined;hud?.remove();hud=undefined;solo=undefined
   round=-1;remain=0;localPause=false
 }
-function start(sessionData:Session,resetSound=true){
+function start(sessionData:Session,resetSound=true,training?:Training){
   shutdown()
   page='game';session=sessionData;dialogs=[]
-  if(!session.online)solo=new Match(session.rules,session.seats)
+  if(!session.online)solo=training??new Match(session.rules,session.seats)
   else round=net.room!.round
   ui.innerHTML='';popup.innerHTML=''
   keys.setup(session.second,prefs.assist)
@@ -61,6 +69,10 @@ function start(sessionData:Session,resetSound=true){
   hud=new HUD(get('hud'),session,prefs)
   if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
   redrawPopup()
+}
+function startTraining(){
+  const t=gym.start(prefs.rules.venue)
+  start({me:0,seats:t.seats,rules:t.rules,second:-1,online:false},true,t)
 }
 function quick(){
   start({me:0,seats:localSeats(prefs),rules:{...prefs.rules},second:prefs.second,online:false})
@@ -80,7 +92,8 @@ function redraw(){
   else if(page==='room'&&net.room)ui.innerHTML=view.lobby(net.room,net.id,net.info,address)
   else if(page==='result'&&session){
     const state=solo?.s||net.latest
-    if(state)ui.innerHTML=view.results(session,state,isHost())
+    if(solo instanceof Training)ui.innerHTML=practice.result(gym,solo)
+    else if(state)ui.innerHTML=view.results(session,state,isHost())
   }
   redrawPopup()
 }
@@ -100,12 +113,14 @@ function redrawPopup(){
   else if(net.resuming)text=view.waiting('正在重连','房间位置暂时保留，连接恢复后将自动回到比赛。')
   else if(session?.online&&room?.waiting.length&&page==='game')text=view.waiting('等待重连',room.waiting.join('、')+' 暂时离线，比赛已暂停。超时后将由机器人接替。')
   else if(session?.online && page==='game' && room?.paused && !isHost())text=view.waiting('房主已暂停','请等待房主继续比赛。')
+  else if(dialog==='training')text=practice.menu(gym)
+  else if(dialog==='training-log')text=practice.log(gym)
   else if(dialog==='setup')text=view.setup(prefs)
   else if(dialog==='help')text=view.help(prefs)
   else if(dialog==='settings')text=view.settings(prefs)
   else if(dialog==='profile')text=view.profile(prefs)
   else if(dialog==='copy')text=view.copyPanel(copyLink)
-  else if(dialog==='pause'&&session)text=view.paused(session,session.online&&!isHost())
+  else if(dialog==='pause'&&session)text=view.paused(session,session.online&&!isHost(),solo instanceof Training)
   ui.inert=!!text;get('hud').inert=!!text
   popup.innerHTML=text
 }
@@ -123,16 +138,19 @@ function resume(){
 }
 function dismiss(){
   if(topDialog()==='pause'){resume();return}
+  if(topDialog()==='training-log'&&gym.clearing){gym.select('train-cancel');redrawPopup();return}
   if(dialogs.length){dialogs.pop();redrawPopup();return}
   if(locked())return
   if(page==='game')pause()
   else if(page==='room'||page==='result'&&session?.online)askToLeave()
   else if(page!=='home')home()
 }
-function finish(s:State){
+function finish(){
   if(!session||page!=='game')return
   keys.reset();hud?.remove();hud=undefined;dialogs=[]
-  page='result';ui.innerHTML=view.results(session,s,isHost());redrawPopup()
+  localPause=false
+  if(solo instanceof Training)gym.record(solo)
+  resetUI('result')
 }
 function frame(now:number){
   requestAnimationFrame(frame)
@@ -141,7 +159,7 @@ function frame(now:number){
   const elapsed=Math.min(Math.max(0,(now-prev)/1000),.14)
   prev=now
   if(!session || (page!=='game'&&page!=='result')){
-    stage.home(elapsed,currentRules().venue);return
+    stage.home(elapsed,currentRules());return
   }
   if(solo&&!localPause&&page==='game'){
     remain+=elapsed
@@ -151,11 +169,12 @@ function frame(now:number){
   const s=solo?.s||net.sample(now)
   if(!s)return
   const freeze=localPause||!!(session.online&&(!net.online||net.room?.paused||net.room?.waiting.length))
-  stage.game(s,session.rules,session.me,freeze?0:elapsed,session.second)
+  const training=solo instanceof Training?solo:undefined
+  stage.game(s,session.rules,session.me,freeze?0:elapsed,session.second,training)
   if(page==='game'){
-    hud?.draw(stage,s,prefs,net.info.ping)
-    sound.observe(s,teamOf(session.me))
-    if(s.phase==='end')finish(s)
+    hud?.draw(stage,s,prefs,net.info.ping,training,net.stalled)
+    sound.observe(s,teamOf(session.me),training)
+    if(s.phase==='end')finish()
   }
 }
 function onNetwork(kind:string,detail?:string){
@@ -284,6 +303,17 @@ function action(code:string){
     case 'target':changeRules({target:([5,11,21] as const)[n]});break
     case 'second':prefs.second=n===1?1:n===2?2:-1;remember();redraw();break
     case 'start':case 'again':quick();break
+    case 'training':if(page==='result')home();menu('training');break
+    case 'train-log':menu('training-log');break
+    case 'train-start':case 'train-retry':startTraining();break
+    case 'train-next':
+      if(solo instanceof Training&&solo.stars&&gym.level<gym.unlocked){
+        gym.level++;startTraining()
+      }
+      break
+    case 'train-finish':
+      if(solo instanceof Training&&localPause){solo.finish();finish()}
+      break
     case 'lan':openLAN();break
     case 'browse':readLanForm();net.browse(net.info.address);toast('正在刷新房间列表');break
     case 'join':joinLan('');break
@@ -326,6 +356,8 @@ function action(code:string){
     case 'quit':confirm('结束比赛？','当前比分不会保留。','home');break
     case 'full':void fullscreen();break
     case 'sound':toggleSound();break
+    default:
+      if(act.startsWith('train-')){gym.select(act);redrawPopup()}
   }
 }
 function listeners(){
@@ -384,7 +416,7 @@ function boot(){
   try{
     stage=new Stage(canvas,prefs)
     listeners()
-    stage.home(.016,prefs.rules.venue)
+    stage.home(.016,prefs.rules)
     const code=new URLSearchParams(location.hash.slice(1)).get('join')?.toUpperCase()
     if(code&&parseInvite(code)?.code){openLAN(code)}
     else {redraw();if(!offline()&&net.restore())redrawPopup()}

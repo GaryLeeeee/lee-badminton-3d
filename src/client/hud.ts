@@ -3,6 +3,7 @@ import { teamOf, reasonText, type State } from '../game/model'
 import { canReach, diveTarget, jumpCost, jumpWindow, strokeName, timingText } from '../game/technique'
 import type { Prefs, Session } from './prefs'
 import type { Stage } from '../visuals/stage'
+import type { Training } from '../game/training'
 
 const teamName=['蓝队','橙队']
 const key=(v:string)=>`<kbd>${v}</kbd>`
@@ -63,7 +64,37 @@ export class HUD {
     this.cooldown=qs(root,'.dash b');this.assist=qs(root,'.swing-tip')
     this.lastSound=prefs.sound
   }
-  draw(stage:Stage,s:State,prefs:Prefs,ping:number) {
+  private drawTraining(t:Training){
+    const {stats,s,feedback}=t
+    const free=t.course.mode==='free',target=t.course.mode==='target'
+    if(this.lastHits===-1){
+      this.lastHits=0
+      field(qs(this.root,'.score-label em'),t.title)
+      field(qs(this.rows[0],'span'),free?'喂球':'进度')
+      field(qs(this.rows[1],'span'),free?'连击':target?'得分':'命中')
+      for(const label of this.labels)mark(label,false)
+    }
+    field(this.points[0],free?String(stats.attempts):t.ballNumber+' / '+t.count)
+    field(this.points[1],String(free?stats.streak:target?stats.score:stats.success))
+    this.rows[1].classList.toggle('scoring',!!feedback?.good)
+    mark(this.assist,!feedback)
+    if(!feedback){
+      const cue=t.cue
+      const p=s.players[0]
+      this.assist.classList.toggle('go',cue)
+      const hint=s.last===0?strokeName(s)+(p.timing&&p.technique!=='dive'?' · '+timingText[p.timing]:''):
+        cue?t.instruction(true):p.recovery||p.dive?'收拍中':'准备接球'
+      field(this.assist,t.objective+'　'+hint)
+    }
+    mark(this.point,!!feedback)
+    if(feedback&&this.lastScore!==String(stats.attempts)){
+      this.lastScore=String(stats.attempts)
+      this.point.className='point team'+(feedback.good?0:1)
+      this.point.innerHTML=`<span>第 ${stats.attempts} 球 · 连击 ${stats.streak}</span>
+        <strong>${feedback.message}${feedback.points?` <i>+${feedback.points}</i>`:''}</strong>`
+    }
+  }
+  draw(stage:Stage,s:State,prefs:Prefs,ping:number,training?:Training,stalled=false) {
     const {me,seats,second,rules}=this.session
     const own=teamOf(me),serving=s.phase==='serve',point=s.phase==='point',rally=s.phase==='rally'
     field(this.time,duration(s.elapsed))
@@ -75,7 +106,7 @@ export class HUD {
       bar.classList.toggle('low',value<jumpCost)
       field(qs(bar,'span'),(second!==-1?'P'+(n+1)+' ':'')+(p.dive?'扑救':p.recovery?'收拍':'体力'))
     })
-    if(!this.ping.hidden)field(this.ping,ping>=0?ping+' ms':'联机')
+    if(!this.ping.hidden)field(this.ping,stalled?'网络波动':ping>=0?ping+' ms':'联机')
     if(this.lastSound!==prefs.sound) {
       const sound=qs(this.root,'[data-act="sound"]')
       sound.innerHTML=icon(prefs.sound?'Volume2':'VolumeX',19)
@@ -83,6 +114,10 @@ export class HUD {
       sound.title=sound.getAttribute('aria-label')!
       this.lastSound=prefs.sound
     }
+    const cool=s.players[me].cool
+    field(this.cooldown,cool>0?cool.toFixed(1)+'s':'冲刺')
+    this.cooldown.parentElement!.classList.toggle('cooling',cool>0)
+    if(training){this.drawTraining(training);return}
     for(let n=0;n<2;n++){
       field(this.points[n],String(s.score[n]))
       this.rows[n].classList.toggle('serving',teamOf(s.serve)===n)
@@ -155,9 +190,6 @@ export class HUD {
       const grade=prefs.cues&&(s.last===me||s.last===second)&&prev.timing
       this.speed.innerHTML=`<strong>${strokeName(s)}${grade?' · '+(prev.technique==='dive'?'极限':timingText[grade]):''}</strong><b>${s.speed}</b><small>km/h</small>`
     }
-    const cool=s.players[me].cool
-    field(this.cooldown,cool>0?cool.toFixed(1)+'s':'冲刺')
-    this.cooldown.parentElement!.classList.toggle('cooling',cool>0)
     this.controls.classList.toggle('fade',rally&&s.hits>4 && !nearBaseline)
   }
   remove(){this.root.hidden=true;this.root.innerHTML=''}

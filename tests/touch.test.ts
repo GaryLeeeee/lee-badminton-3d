@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { STEP } from '../src/game/model'
+import { trainingKey } from '../src/game/training-center'
 import { Match } from '../src/game/sim'
 import { TouchGame } from '../src/touch/game'
 import { announcementKey, clientVersion } from '../src/touch/announcements'
@@ -30,7 +31,7 @@ function advance(g:TouchGame,frames:number) {
 }
 
 test('launch shows just the latest announcement once, independently of preferences and other players',()=>{
-  for(const previous of [undefined, '0.1.0', '0.4.1', '0.5.0', 'broken', {version:clientVersion}]) {
+  for(const previous of [undefined, '0.1.0', '0.4.1', '0.5.0', '0.6.0', 'broken', {version:clientVersion}]) {
     const {host,saved}=fixture()
     saved.set(announcementKey,previous)
     saved.set(preferenceKey,{sound:false})
@@ -424,4 +425,76 @@ test('touch preferences migrate without haptics, frame rate persists, first rall
     saved.set(preferenceKey,{frameRate})
     assert.equal(new TouchGame(host).prefs.frameRate,60)
   }
+})
+
+test('training pauses on an invitation and records only completed balls outside match history',()=>{
+  const {game:g,saved,host}=fixture()
+  g.act('doubles')
+  const rules={...g.prefs.rules}
+  g.act('training');g.act('train-tab-target');g.act('train-start')
+  const t=g.training!
+  assert.equal(g.page,'playing')
+  assert.equal(g.rules.doubles,false)
+  assert.ok(t)
+  assert.equal(t.s.ball.y,1.02)
+  g.touch('start',[pad('drop',8)],phone,[])
+  g.touch('end',[pad('drop',8)],phone,[])
+  assert.equal(g.tapPulse,undefined)
+  assert.equal(t.controls[0].input.seq,0)
+  advance(g,140)
+  assert.equal(t.s.phase,'rally')
+  g.openInvite({room:'123456',invite:'b'.repeat(16)})
+  assert.ok(g.invitation)
+  assert.equal(g.page,'paused')
+  const tick=t.s.tick
+  advance(g,100)
+  assert.equal(t.s.tick,tick)
+  g.act('decline');g.act('resume')
+  advance(g,150)
+  assert.equal(t.stats.attempts,1)
+  g.hide()
+  g.act('train-finish')
+  assert.equal(g.page,'training-result')
+  assert.ok(saved.has(trainingKey))
+  assert.equal(saved.has('feather-practice-v1'),false)
+  assert.equal(new TouchGame(host).gym.data.sessions,1)
+  assert.equal(g.gym.data.high,0)
+  g.act('train-retry')
+  assert.notEqual(g.training,t)
+  assert.equal(g.training!.stats.attempts,0)
+  g.pause();g.act('train-finish')
+  assert.equal(g.gym.data.sessions,1)
+  g.act('training');g.act('back')
+  assert.equal(g.page,'home')
+  assert.deepEqual(g.rules,rules)
+  g.act('play')
+  assert.equal(g.training,undefined)
+  assert.equal(g.seats.length,4)
+})
+
+test('a tap shorter than a frame has visual feedback without faking contact and is cleared on pause',()=>{
+  const {game:g}=fixture()
+  g.act('play')
+  g.touch('start',[pad('auto',1)],phone,[])
+  g.touch('end',[pad('auto',1)],phone,[])
+  assert.equal(g.isDown('auto'),false)
+  assert.equal(g.tapPulse?.hit,'auto')
+  assert.equal(g.state!.hits,0)
+  g.pause()
+  assert.equal(g.tapPulse,undefined)
+})
+
+test('an invitation dismisses a pending training reset without clearing progress or blocking the next selection',()=>{
+  const {game:g}=fixture()
+  g.act('training');g.act('train-start');advance(g,290)
+  g.pause();g.act('train-finish');g.act('training');g.act('train-log')
+  assert.equal(g.gym.data.sessions,1)
+  g.act('train-clear')
+  assert.equal(g.gym.clearing,true)
+  g.openInvite({room:'123456',invite:'a'.repeat(16)})
+  assert.equal(g.gym.clearing,false)
+  assert.equal(g.gym.data.sessions,1)
+  g.act('back')
+  g.act('training');g.act('train-tab-stage')
+  assert.equal(g.gym.mode,'stage')
 })

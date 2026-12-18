@@ -6,11 +6,14 @@ import { PlayerBook } from './book'
 import { canStart, friendCodePattern, invitePattern } from '../game/protocol'
 import { nickname, nicknameHint } from '../game/nickname'
 import { Match } from '../game/sim'
+import { Training } from '../game/training'
+import { TrainingCenter } from '../game/training-center'
 import { preferenceKey, readPreferences, localPlayers, type Preferences } from './preferences'
 import { direction, hitTarget, type Layout, type Action, type Target } from './layout'
 import type { Contact, TouchHost, TouchPhase, LaunchQuery, ShareCard } from './host'
 
-export type Page = 'home' | 'announcements' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records' | 'arena'
+export type Page = 'home' | 'announcements' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records' | 'arena' |
+  'training' | 'training-log' | 'training-result'
 
 export class TouchGame {
   page: Page = 'home'
@@ -21,6 +24,7 @@ export class TouchGame {
   readonly net: FriendClient
   readonly book: PlayerBook
   readonly arena:ArenaProfile
+  readonly gym:TrainingCenter
   code = ''
   selected = -1
   returned=false
@@ -34,6 +38,7 @@ export class TouchGame {
   pressed = new Map<number, Action>()
   private stickId?: number
   swipe?: Contact & { hit: Shot; aim: Aim; feint: boolean; hits: number }
+  tapPulse?: {hit:Shot; at:number}
   aimHint?: { aim: Aim; feint: boolean; until: number; hits: number }
   stick = direction(0, 0)
   private input = emptyInput()
@@ -45,6 +50,7 @@ export class TouchGame {
 
   constructor(private host: Pick<TouchHost, 'read' | 'save' | 'rooms' | 'social' | 'recovery' | 'share' | 'editNickname'>) {
     this.prefs = readPreferences(host)
+    this.gym = new TrainingCenter(host)
     this.announcementUnread = hasNewAnnouncement(host)
     this.arena=new ArenaProfile(host.rooms,()=>this.revision++)
     this.book = new PlayerBook(host,()=>this.revision++)
@@ -106,6 +112,7 @@ export class TouchGame {
     this.net.join(code,invite,this.prefs.nickname)
   }
   get state() { return this.match?.s ?? this.frame ?? this.net.latest }
+  get training(){return this.match instanceof Training ? this.match : undefined}
   get rules() { return this.match?.rules ?? this.net.room?.rules ?? this.prefs.rules }
   get me() { return Math.max(0,this.net.me) }
   get team() { return teamOf(this.me) }
@@ -265,6 +272,7 @@ export class TouchGame {
   private pageTo(next: Page) {
     if(this.page==='arena'&&next!=='arena')this.arena.close()
     if(this.page==='records'&&next!=='records')this.book.close()
+    if(this.page==='training-log'&&next!=='training-log')this.gym.clearing=false
     this.release()
     this.page = next
     this.revision++
@@ -272,9 +280,41 @@ export class TouchGame {
   private start() {
     this.seats = localPlayers(this.prefs)
     this.match = new Match({...this.prefs.rules}, this.seats)
+    this.beginLocal()
+  }
+  private beginLocal(){
     this.input = {...emptyInput(), assist: this.prefs.assist}
     this.remainder = 0
     this.pageTo('playing')
+  }
+  private trainingAction(action:Action){
+    if(this.net.status!=='idle'||this.invitation)return
+    const t=this.training, gym=this.gym
+    if(action==='training' && (this.page==='home'||this.page==='training-result')){
+      this.match=undefined;this.seats=[]
+      this.pageTo('training')
+    }else if(this.page==='training-log'){
+      if(action==='back'&&!gym.clearing)this.pageTo('training')
+      else gym.select(action==='back'?'train-cancel':action)
+    }else if(action==='train-log'&&this.page==='training'){
+      this.pageTo('training-log')
+    }else if(action==='train-finish'&&t&&this.page==='paused'){
+      t.finish()
+      gym.record(t)
+      this.pageTo('training-result')
+    }else if((action==='train-start'&&this.page==='training')||
+      (action==='train-retry'&&t&&(this.page==='paused'||this.page==='training-result'))||
+      (action==='train-next'&&this.page==='training-result'&&t?.stars&&gym.level<gym.unlocked)){
+      if(action==='train-next')gym.level++
+      const session=gym.start(this.prefs.rules.venue)
+      this.match=session
+      this.seats=session.seats
+      this.beginLocal()
+    }else if(this.page==='training'){
+      if(action==='back')this.pageTo('home')
+      else gym.select(action)
+    }
+    this.revision++
   }
   pause() {
     if (this.page === 'playing' && !this.waiting) {
@@ -303,6 +343,10 @@ export class TouchGame {
       return
     }
     if (this.roomAction(action)) return
+    if(action==='training'||action.startsWith('train-')||this.page==='training'||this.page==='training-log'){
+      this.trainingAction(action)
+      return
+    }
     switch (action) {
       case 'announcements':
         if (this.page !== 'home' || this.net.status !== 'idle' || this.invitation) return
@@ -386,7 +430,10 @@ export class TouchGame {
     const state=this.state
     if (!state || (state.phase!=='serve' && state.phase!=='rally')) return
     const player=state.players[this.me]
-    if (player.recovery || player.dive || this.swipe) return
+    if (player.recovery || player.dive || this.swipe || (this.training && state.phase==='serve')) return
+    // A short tap can begin and end between two rendered frames. Acknowledge
+    // the touch locally. Impact sound and scoring still follow actual contact.
+    this.tapPulse={hit,at:Date.now()}
     this.aimHint=undefined
     this.input.seq++
     if (!this.techniques) { this.send({hit}); return }
@@ -396,7 +443,7 @@ export class TouchGame {
   private drag(phase: TouchPhase, p: Contact, layout: Layout) {
     const start=this.swipe!
     if (phase!=='move') this.swipe=undefined
-    if (phase==='cancel') { this.aimHint=undefined;this.send({gesture:'cancel'}); return }
+    if (phase==='cancel') { this.tapPulse=undefined;this.aimHint=undefined;this.send({gesture:'cancel'}); return }
     if (this.state?.hits!==start.hits) return
     // Measure from the touch itself (not the button centre). Use a dead zone
     // and hysteresis. Only transitions and release travel over the socket.
@@ -410,7 +457,7 @@ export class TouchGame {
   }
   release() {
     if (this.swipe) this.send({gesture:'cancel'})
-    this.swipe=undefined; this.aimHint=undefined
+    this.swipe=undefined; this.aimHint=undefined; this.tapPulse=undefined
     this.stickId = undefined
     this.pressed.clear()
     this.stick = direction(0, 0)
@@ -484,10 +531,16 @@ export class TouchGame {
       this.remainder -= STEP
       this.match.step()
       if (this.match.s.phase === 'end') {
-        this.book.practice.finish(this.match)
-        this.pageTo('result'); break
+        if(this.training){
+          this.gym.record(this.training)
+          this.pageTo('training-result')
+        }else{
+          this.book.practice.finish(this.match)
+          this.pageTo('result')
+        }
+        break
       }
     }
-    this.finishGuide(this.match.s)
+    if(!this.training)this.finishGuide(this.match.s)
   }
 }

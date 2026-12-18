@@ -1,4 +1,5 @@
 import { bootWx } from './wx-test-host.mjs'
+import { testTraining } from './test-training.mjs'
 // Run the exact game bundle with a minimal wx surface and a real GPU context.
 // This is a repeatable adapter check, not a substitute for device testing.
 import { strict as assert } from 'node:assert'
@@ -69,8 +70,8 @@ async function testWx() {
   const first=await status(), version=first.data['feather-announcement-v1']
   assert.match(version,/^\d+\.\d+\.\d+$/)
   await check('更新公告','V'+version,'知道了')
-  assert.equal(version,'0.6.0')
-  await check('滑动瞄准与跳杀','滑动瞄准','跳杀与假吊','极限扑救')
+  assert.equal(version,'0.7.0')
+  await check('训练场与闯关挑战','多球训练','落点挑战','训练记录')
   assert.ok(!first.labels.some(label=>/较新版本|更早版本|历史版本|^\s*\d+\s*\/\s*\d+\s*$/.test(label)))
   await capture(p,'wx-announcement')
   await p.evaluate(()=>{const g=globalThis.probe;g.tap(220,310);g.tap(620,310)})
@@ -410,6 +411,7 @@ async function browserPreview(version) {
 try {
   const version=await testWx()
   await testTechniques(version)
+  await testTraining(pageFor,bundle,capture)
   await touchSettings(version)
   await matchFrameRate(version)
   await browserPreview(version)

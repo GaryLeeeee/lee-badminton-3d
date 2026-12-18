@@ -128,7 +128,7 @@ export class Match {
     c.input = {...emptyInput(),assist,seq:keepSequence?seq:0,dash:keepSequence?dash:0}
     clearRequest(c); c.boost = false
   }
-  private point(winner: Team, why: Reason) {
+  protected point(winner: Team, why: Reason) {
     const s = this.s, serving = teamOf(s.serve)
     s.score[winner]++
     if (this.rules.doubles && serving === winner) s.right[winner] ^= 2
@@ -334,7 +334,12 @@ export class Match {
         else z = HALF + this.rand()*.45 + .11
       }
     }
-    s.flight = arc(origin,{x:x*sign,y:0,z:-sign*z},time,stroke,p.i,margin)
+    this.launch(p,arc(origin,{x:x*sign,y:0,z:-sign*z},time,stroke,p.i,margin))
+  }
+  // Scripted feeds and competitive strokes share one flight and contact clock.
+  protected launch(p: Player, flight: NonNullable<State['flight']>) {
+    const s=this.s, t=teamOf(p.i), {from:origin,stroke}=flight
+    s.flight = flight
     s.phase = 'rally'; s.timer = 0; s.last = p.i; s.hits++; s.combo++; s.best = Math.max(s.combo,s.best)
     const v = direction(s.flight)
     s.speed = Math.round(3.6 * Math.hypot(v.x,v.y,v.z))

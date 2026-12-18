@@ -78,6 +78,39 @@ async function local(){
  await check('.lineup')
  await click('exitRoom');await check('.home')
 }
+async function training(){
+ const {page,click,snap,press,check}=await create(pathToFileURL('dist/offline.html').href,1280,720)
+ await click('mode:1');await snap('game-home-doubles')
+ await click('training');await check('.gym')
+ await click('train-tab-stage');await snap('game-training-levels')
+ assert.equal(await page.locator('.gym-levels button:disabled').count(),5)
+ await click('train-tab-skill');await click('train-skill-jump')
+ await snap('game-training-skill')
+ await click('train-tab-target');await click('train-start');await check('.swing-tip')
+ await snap('game-training-target',200)
+ await check('.swing-tip.go')
+ const tip=await page.locator('.swing-tip').textContent()
+ const aim=tip.includes('A +')?'a':'d'
+ await page.keyboard.down(aim);await press(tip.includes('高远')?'j':'k');await page.keyboard.up(aim)
+ await check('.point')
+ const score=Number(await page.locator('#side1 b').textContent())
+ assert.ok(score>=100,'keyboard aimed return missed: '+tip+' / '+await page.locator('.point').textContent())
+ await press('Escape');await click('resume');await press('Escape');await click('train-finish')
+ await check('.gym-finish');await snap('game-training-result')
+ assert.ok((await page.locator('.gym-finish').textContent()).includes(score+' 分'))
+ await click('training');await click('train-log');await snap('game-training-log')
+ const record=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('feather-training-v1')))
+ const data=await record()
+ assert.equal(data.sessions,1);assert.equal(data.success,1);assert.equal(data.high,0)
+ await click('train-clear');await press('Escape')
+ assert.deepEqual(await record(),data)
+ await click('train-clear');await click('train-confirm')
+ assert.equal((await record()).sessions,0)
+ await press('Escape');await press('Escape')
+ assert.equal(await page.locator('[data-act="mode:1"]').getAttribute('aria-pressed'),'true')
+ await click('start');await check('.service-prompt')
+ assert.ok((await page.locator('.score-label').textContent()).includes('双打'))
+}
 async function multi(){
  const host=await create(base,1280,720)
  await host.click('mode:1');await host.click('lan')
@@ -174,7 +207,7 @@ async function finish(){
  assert.equal((await p.page.locator('#side1 b').textContent()),'0')
 }
 try{
- await ({local,multi,finish,four,keyboard}[process.argv[2]||'local'])()
+ await ({local,multi,finish,four,keyboard,training}[process.argv[2]||'local'])()
  assert.equal(errors.length,0);console.log('ok')
 } catch(err){
  for(const [i,c] of browser.contexts().entries())for(const page of c.pages()) {

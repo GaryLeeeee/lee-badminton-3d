@@ -2,9 +2,10 @@ import { clamp, type Shot } from '../game/model'
 import type { Contact, FrameRate, Screen } from './host'
 import type { Preferences } from './preferences'
 import type { BookAction } from './book'
+import type { TrainingAction } from '../game/training-center'
 
 export type Control = Shot | 'stick'
-export type Action = 'announcements' |
+export type Action = 'announcements' | TrainingAction |
   'arena' | 'arena-rules' | 'ranked' | 'quick' | 'seek' | 'confirm-match' | 'cancel-match' | 'refresh-rank' | Control | BookAction | 'records' | 'play' | 'home' | 'pause' | 'resume' | 'help' | 'settings' |
   'controls' | 'right-hand' | 'left-hand' | `fps-${FrameRate}` | 'guide-done' | 'guide-again' |
   'graphics-auto' | 'graphics-low' | 'graphics-high' | `size-${0|1|2}` |

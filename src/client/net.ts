@@ -1,6 +1,5 @@
 import { codePattern, parseInvite, type Room, type Request, type ServerMessage } from '../game/protocol'
-import type { State } from '../game/model'
-import { sampleSnapshot } from '../game/snapshot'
+import { SnapshotBuffer } from '../game/snapshot'
 import type { NetworkInfo } from './ui'
 import { offline } from './prefs'
 
@@ -17,9 +16,7 @@ export class Link {
   private stopAt=0
   private heartbeat=0
   private token?:RecordKey
-  private current?:State
-  private prev?:State
-  private last=0
+  private snapshots=new SnapshotBuffer()
   private pending?:Request
   private requested=false
   private retries=0
@@ -28,7 +25,8 @@ export class Link {
   get online(){return this.ready&&!!this.room&&this.info.status==='已连接'}
   get joining(){return this.requested || !!this.pending}
   get resuming(){return !!this.token&&!this.online}
-  get latest(){return this.current}
+  get latest(){return this.snapshots.latest}
+  get stalled(){return this.online && !this.room?.paused && !this.room?.waiting.length && this.snapshots.stalled(performance.now())}
   private save(record?:RecordKey) {
     this.token=record
     try{if(record)sessionStorage.setItem(storage,JSON.stringify(record));else sessionStorage.removeItem(storage)}catch{}
@@ -60,7 +58,7 @@ export class Link {
   }
   private clear(){
     this.stopSocket();this.save()
-    this.id='';this.room=this.prev=this.current=undefined
+    this.id='';this.room=undefined;this.snapshots.clear()
     this.requested=false;this.retries=0;this.stopAt=0;this.pending=undefined
     this.info={status:'连接中',local:!offline(),address:location.host,addresses:[],rooms:[],ping:-1}
   }
@@ -123,17 +121,20 @@ export class Link {
         this.info.rooms=msg.rooms
         this.onEvent('rooms');break
       case 'welcome':
+        if(msg.room.code!==this.room?.code||msg.room.round!==this.room.round||msg.room.status==='lobby')this.snapshots.clear()
+        else this.snapshots.hold()
         this.room=msg.room;this.id=msg.id
         this.requested=false;this.info.status='已连接';this.retries=0;this.stopAt=0
         this.save({address:this.info.address,code:msg.room.code,token:msg.token})
         this.onEvent('room');break
       case 'room':
         if(!this.id)return
-        if(msg.room.round!==this.room?.round||msg.room.status==='lobby')this.current=this.prev=undefined
+        if(msg.room.round!==this.room?.round||msg.room.status==='lobby')this.snapshots.clear()
+        else if(msg.room.paused||msg.room.waiting.length)this.snapshots.hold()
         this.room=msg.room;this.onEvent('room');break
       case 'sync':
         if(this.room?.round!==msg.round)return
-        this.prev=this.current;this.current=msg.state;this.last=performance.now()
+        if(!this.snapshots.push(msg.state,performance.now()))return
         this.onEvent('frame');break
       case 'left':
         this.clear();this.onEvent('left',msg.text);break
@@ -146,6 +147,6 @@ export class Link {
     }
   }
   sample(now:number) {
-    return sampleSnapshot(this.prev,this.current,now-this.last,!!(this.room?.paused||this.room?.waiting.length))
+    return this.snapshots.sample(now,!this.online||!!(this.room?.paused||this.room?.waiting.length))
   }
 }

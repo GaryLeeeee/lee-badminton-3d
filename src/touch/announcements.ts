@@ -5,12 +5,12 @@ import type { Icon } from './paint'
 // 每次发版只维护当前公告。改文案时保留版本号，已看过的玩家不会再收到弹窗。
 export const announcement = {
   version: FRIEND_VERSION,
-  title: '滑动瞄准与跳杀',
-  icon: 'smash',
+  title: '训练场与闯关挑战',
+  icon: 'target',
   highlights: [
-    ['滑动瞄准', '在击球键上左右滑动选落点，跑位和瞄准可分开。'],
-    ['跳杀与假吊', '「跳杀」亮起时，点按强攻，下滑假杀真吊。'],
-    ['极限扑救', '低球差一步时按击球键扑救，起身后再出手。']
+    ['多球训练', '自由练习不限球数，还可单练高远、吊球、跳杀、假吊和扑救。'],
+    ['落点挑战', '瞄准四角靶区得分，挑战六个关卡，收集 18 颗星。'],
+    ['训练记录', '查看命中率、完美击球率和最长连击，成绩仅保存在本机。']
   ]
 } as const satisfies {
   version: `${number}.${number}.${number}`

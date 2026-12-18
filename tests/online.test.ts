@@ -72,7 +72,7 @@ test('cloud entry requires the configured app and WeChat identity, LAN and previ
   assert.equal((await fetch(base+'/')).status,404)
   const health=await fetch(base+'/healthz')
   assert.equal(await health.text(),'ok')
-  assert.equal(health.headers.get('x-badminton-version'),'0.6.0')
+  assert.equal(health.headers.get('x-badminton-version'),'0.7.0')
   assert.equal(health.headers.get('x-badminton-features'),'nicknames,arena')
   assert.equal(health.headers.get('x-badminton-records'),'off')
   assert.equal(await (await fetch('http://127.0.0.1:'+preview.port)).text(),'preview')

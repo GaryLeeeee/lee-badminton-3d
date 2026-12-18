@@ -11,6 +11,7 @@ import { home, announcementPanel, settings, controls, tutorial, pauseMenu, confi
 import { arena } from './arena'
 import { records } from './records'
 import { playing } from './hud'
+import { trainingLog, trainingMenu, trainingResults } from './training'
 import { friends, lobby, waiting, confirmInvite } from './rooms'
 
 // A single display canvas is shared by the 3D scene and the orthographic
@@ -87,6 +88,9 @@ class Overlay {
       else if (g.waiting) waiting(p)
       else switch (g.page) {
         case 'home': home(p); break
+        case 'training': trainingMenu(p); break
+        case 'training-log': trainingLog(p); break
+        case 'training-result': trainingResults(p); break
         case 'announcements': announcementPanel(p); drewAnnouncement = true; break
         case 'arena': arena(p); break
         case 'records': records(p); break
@@ -154,7 +158,7 @@ export function mountTouch(host: TouchHost) {
   const restoreAudio=()=>{
     if(!running||interrupted||lost)return
     audioOK=true
-    if(game.state)sound.align(game.state)
+    if(game.state)sound.align(game.state,game.training)
     audio(()=>sound.unlock())
   }
   const resize = () => {
@@ -218,13 +222,13 @@ export function mountTouch(host: TouchHost) {
         if(state.hits||game.waiting)sound.align(state)
         else audio(() => sound.start())
       }
-      stage.game(state,game.rules,game.me,playing ? dt : 0)
+      stage.game(state,game.rules,game.me,playing ? dt : 0,-1,game.training)
       const room=game.net.room
       if(game.net.busy||room?.countdown||room?.waiting.length||game.returned)sound.align(state)
-      else audio(() => sound.observe(state,game.team))
+      else audio(() => sound.observe(state,game.team,game.training))
     } else {
       round=-1
-      stage.home(dt,game.rules.venue)
+      stage.home(dt,game.rules)
     }
     overlay.draw(stage,game,layout,now)
     previousRevision = game.revision

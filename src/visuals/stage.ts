@@ -7,6 +7,7 @@ import { court, lightPalettes } from './court'
 import { Shuttle } from './shuttle'
 import { clamp, sideOf, teamOf, type State, type Rules } from '../game/model'
 import { canReach, diveTime, jumpWindow, receiving } from '../game/technique'
+import type { Training } from '../game/training'
 import { ground, group, paint, PI, TAU, V } from './art'
 
 export interface VideoPrefs {quality:0|1|2; cues:boolean; fx:boolean; camera:0|1}
@@ -21,11 +22,25 @@ const marker=(color:string, local:boolean)=>{
   },true,true)
   return m
 }
+
+// The outer edge and the bull's-eye are the two radii used by gradeTarget.
+function courtTarget(parent:T.Group){
+  const material=paint(256,256,c=>{
+    for(const [r,color] of [[128,'#ffffff'],[117,'#ff632f'],[91,'#ffd75d'],[79,'#ff632f'],
+      [128*.45,'#fbffb3'],[32,'#fff130']] as const){
+      c.beginPath();c.arc(128,128,r,0,TAU);c.fillStyle=color;c.fill()
+    }
+  },true,true)
+  const ring=ground(parent,material,0,.015,0,2,2)
+  ring.visible=false
+  return ring
+}
 export class Stage {
   private scene=new T.Scene()
   private camera=new T.PerspectiveCamera(36,1,.075,175)
   private world=group(this.scene)
   private floor=group(this.world)
+  private target=courtTarget(this.floor)
   private sea:Coast
   private crowd?:Crowd
   private athletes:Athlete[]
@@ -115,38 +130,47 @@ export class Stage {
       }
     }
   }
-  home(dt:number,venue:number) {
+  home(dt:number,{venue,doubles}:Rules) {
     this.play=false;this.time+=dt;const t=this.time
     this.setVenue(venue)
     if(this.crowd)this.crowd.root.visible=false
-    this.bird.root.visible=this.bar.visible=false
+    this.bird.root.visible=this.bar.visible=this.target.visible=false
     for(const circle of this.rings)circle.visible=false
     const ratio=this.width/this.height
-    const h=Math.max(this.viewport.compact ? 3.5 : 3.22,5.12/Math.max(.85,ratio))
+    const h=doubles?Math.max(3.85,7.28/Math.max(.85,ratio)):
+      Math.max(this.viewport.compact ? 3.58 : 3.22,5.12/Math.max(.85,ratio))
     const span=h*ratio
     this.world.rotation.y=0
     this.floor.rotation.y=-.175
     this.camera.fov=2*Math.atan(h/9.1)*180/PI
     this.camera.updateProjectionMatrix()
     const fx=this.prefs.fx
-    this.camera.position.set(fx?.104*Math.sin(t*.31):0,1.43+(fx?.028*Math.cos(t*.37):0),9.66)
+    this.camera.position.set(fx?.104*Math.sin(t*.31):0,(doubles?2.26:1.43)+(fx?.028*Math.cos(t*.37):0),9.66)
     this.camera.lookAt(0,1.01,5.11)
     for(const a of this.athletes) {
       const i=a.i
-      a.root.visible=i<2
-      if(i>=2)continue
-      const first=!i
-      a.root.position.set((first?.126:.348)*span,0,first?5.18:4.36)
-      a.root.rotation.y=first?.02:-.304
-      a.pose(t,dt,'home')
+      a.root.visible=doubles||i<2
+      if(!a.root.visible)continue
+      if(doubles){
+        // Place partners one step back, compensating for camera depth.
+        const rear=i>=2, blue=i%2===0, z=rear?3.35:4.89
+        const center=this.viewport.compact?.209:.194
+        const x=center+(blue?-1:1)*(rear?.164:.065)
+        a.root.position.set(span*x*(9.66-z)/4.55,0,z)
+        a.root.rotation.y=(blue?.12:-.34)-(rear?0:.045)
+      }else{
+        a.root.position.set((i?.348:.126)*span,0,i?4.36:5.18)
+        a.root.rotation.y=i?-.304:.02
+      }
+      a.pose(t,dt,doubles?'team':'home')
     }
     this.draw(t,dt)
   }
-  game(s:State,rules:Rules,me:number,dt:number,localTwo=-1) {
+  game(s:State,rules:Rules,me:number,dt:number,localTwo=-1,training?:Training) {
     const sign=sideOf(me),p=s.players[me]
     if(!p)return
     this.time+=dt;const t=this.time
-    const active=s.phase==='rally',done=s.phase==='point'||s.phase==='end'
+    const active=s.phase==='rally',done=!training&&(s.phase==='point'||s.phase==='end')
     this.world.rotation.y=sign>0?0:PI;this.floor.rotation.y=0
     this.setVenue(rules.venue)
     const low=this.quality===0||(!this.viewport.compact&&this.quality===1&&this.adaptive<=.75)
@@ -167,7 +191,13 @@ export class Stage {
     this.camera.position.set(this.focus+sway,view.y+kick,view.z)
     this.camera.rotation.order='YXZ'
     this.camera.rotation.set(-view.tilt*PI/180,this.focus*.048,0,'YXZ')
-    this.bar.visible=s.phase==='serve' && this.prefs.cues
+    const zone=training?.zone
+    this.target.visible=!!zone
+    if(zone){
+      this.target.position.set(zone.x,.015,zone.z)
+      this.target.scale.setScalar(zone.radius)
+    }
+    this.bar.visible=!training && s.phase==='serve' && this.prefs.cues
     if(this.bar.visible) {
       const width=rules.doubles?3.05:2.59,depth=rules.doubles?5.94:6.7
       const box=s.score[teamOf(s.serve)]%2?-1:1
@@ -187,7 +217,8 @@ export class Stage {
         T.MathUtils.smoothstep(player.dive,0,.29) : 0
       const delta=Math.atan2(player.diveX,player.diveZ)-forward
       a.root.rotation.y=forward+(turn ? turn*Math.atan2(Math.sin(delta),Math.cos(delta)) : 0)
-      const mode=done?(teamOf(i)===s.winner?'win':'lose'):s.phase==='serve'?(s.serve===i?'serve':'ready'):'play'
+      const holding=s.serve===i&&(!training||s.ball.y<1.18)
+      const mode=done?(teamOf(i)===s.winner?'win':'lose'):s.phase==='serve'?(holding?'serve':'ready'):'play'
       a.pose(t,dt,mode,player,s.ball,s.timer)
       circle.position.set(player.x,.019,player.z);circle.visible=local||ally && rules.doubles
       const can=receiving(s,i)&&!player.dive&&!player.recovery&&canReach(player,s.ball)
@@ -195,7 +226,8 @@ export class Stage {
       circle.material=local?(can?this.ready:this.selected):this.shade
       circle.scale.setScalar(can&&local?1.18:readyToJump?1.12+Math.sin(t*16)*.07:1)
     }
-    this.bird.root.visible=true;this.bird.draw(s,t,this.prefs.cues,this.prefs.fx)
+    this.bird.root.visible=true
+    this.bird.draw(s,t,this.prefs.cues&&!(zone&&s.last===me),this.prefs.fx)
     this.draw(t,dt)
   }
   project(x:number,y:number,z:number,me:number) {

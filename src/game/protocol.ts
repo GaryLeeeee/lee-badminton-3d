@@ -4,7 +4,7 @@ import type { PackedState } from './frames'
 import type { RecordCommand, RecordData, RecordMode, RecordStatus, WinTotals } from './records'
 
 export const PORT=3789, DISCOVERY_PORT=43789
-export const FRIEND_VERSION='0.6.0'
+export const FRIEND_VERSION='0.7.0'
 export const FRIEND_GRACE_MS=45_000, STAND_IN_MS=75_000
 export const FRIEND_WINDOW_MS=FRIEND_GRACE_MS+STAND_IN_MS
 export type RoomStage='lobby'|'playing'|'ended'

@@ -295,14 +295,14 @@ export class Athlete {
     if(girl) this.root.scale.setScalar(.97)
   }
 
-  pose(t:number,dt:number,pose:'home'|'serve'|'play'|'win'|'lose'|'ready',p?:Player,ball?:Vec,phase=0) {
+  pose(t:number,dt:number,pose:'home'|'team'|'serve'|'play'|'win'|'lose'|'ready',p?:Player,ball?:Vec,phase=0) {
     // Finish the landing before celebrating, even when the save just missed.
     if(p?.dive) pose='play'
-    const home=pose==='home',win=pose==='win',loss=pose==='lose',serve=pose==='serve'
-    const i=this.i, dir=home && i===1?1:-1, sign=sideOf(i)
+    const home=pose==='home'||pose==='team',win=pose==='win',loss=pose==='lose',serve=pose==='serve'
+    const i=this.i, sign=sideOf(i), dir=home ? -sign : -1
     const bob=Math.sin(t*2.6+i*1.2), swing=p?.swing??0, speed=p ? Math.hypot(p.vx,p.vz) : 0
     this.gait += dt*Math.min(16,speed*3.1)
-    this.motion = T.MathUtils.damp(this.motion,Math.min(1,speed/3.5),14,dt)
+    this.motion = home?0:T.MathUtils.damp(this.motion,Math.min(1,speed/3.5),14,dt)
     const smooth=T.MathUtils.smoothstep
     const fall=p?.dive??0, elapsed=diveTime-fall
     const prone=smooth(elapsed,0,.17)*smooth(fall,0,.46)
@@ -312,7 +312,7 @@ export class Athlete {
     const coil=p?.jump && !swing ? smooth(airTime-p.jump,0,.08)*smooth(p.jump,.08,.23) : 0
     const gait = this.gait, running=this.motion*(1-prone)*Math.max(0,1-rise*1.9)
     const serveSwing=p?.stroke==='serve', smash=p?.stroke==='smash', high=(p?.reachY??0)>2.12
-    this.swing = swing>0 ? swing : Math.max(0,this.swing-dt)
+    this.swing = home ? 0 : swing>0 ? swing : Math.max(0,this.swing-dt)
     const hit = this.swing>0 ? clamp((.37-this.swing)/.37,0,1) : -1
     const active=hit>=0&&!fall
     const slice=p?.technique==='feint' && p.stroke==='drop'
@@ -358,7 +358,11 @@ export class Athlete {
       let axis=V(d*.45,.81,.34).normalize()
       if (home) {
         hand = d===dir ? V(d*.422,hip+.224+.024*bob,.28) : V(d*.278,hip+.166,.098)
-        axis = V(d*(i===1?.355:.495)+bob*.027,.824,.045).normalize()
+        if(pose==='team'&&i<2){
+          // Lower the lead players' rackets so both partners' faces remain visible.
+          hand.set(d*.39,hip+.37+.03*bob,.31)
+          axis=V(d*.26,-.9,.28).normalize()
+        }else axis = V(d*(pose==='team'?.18:i===1?.355:.495)+bob*.027,.824,.045).normalize()
       } else if (serve) {
         hand = d===dir ? V(d*.501,hip+.203,.178) : V(d*.391,1.018,.375)
         axis=V(d*.11,-.42,.86).normalize()

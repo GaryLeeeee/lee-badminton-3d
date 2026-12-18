@@ -1,7 +1,7 @@
 import type { ArenaMode, QueueState, RankReceipt } from '../game/arena'
 import type { Input, Rules, State } from '../game/model'
 import { friendCodePattern, FRIEND_GRACE_MS, FRIEND_WINDOW_MS, invitePattern, type Request, type Room, type ServerMessage } from '../game/protocol'
-import { sampleSnapshot } from '../game/snapshot'
+import { SnapshotBuffer } from '../game/snapshot'
 import { unpack } from '../game/frames'
 import type { RecordMode, RecordStatus, WinTotals } from '../game/records'
 
@@ -34,11 +34,11 @@ export class FriendClient {
   notice = ''
   ping = -1
   secondsLeft=0
-  latest?: State
+  get latest(){return this.snapshots.latest}
+  get stalled(){return !this.frozen && this.snapshots.stalled(Date.now())}
   recordMode?:RecordMode
   settlement?:RecordStatus
-  private previous?: State
-  private sampledAt = 0
+  private snapshots=new SnapshotBuffer()
   private wire?: Wire
   private generation = 0
   private ticket = ''
@@ -135,7 +135,7 @@ export class FriendClient {
     this.close()
     if(this.room||this.recovery)try{this.store?.write()}catch{ /* Session is also time limited. */ }
     this.recovery=undefined
-    this.room=this.latest=this.previous=undefined
+    this.room=undefined;this.snapshots.clear()
     this.queue=this.rating=undefined
     this.requeued=false
     this.recordMode=this.settlement=undefined
@@ -222,11 +222,7 @@ export class FriendClient {
     if (this.room?.status==='playing' && !this.frozen) this.send({type:'input',round:this.room.round,epoch:this.room.epoch,input})
   }
   sample(now=Date.now()) {
-    const flight=this.latest?.flight
-    // Gradually remove the interpolation delay before a return. Use only
-    // positions already received from the server, never guess the next hit.
-    const lead=flight?Math.min(27,Math.max(0,(.55-(flight.duration-flight.time))*90)):0
-    return sampleSnapshot(this.previous,this.latest,now-this.sampledAt+lead,this.frozen)
+    return this.snapshots.sample(now,this.frozen)
   }
   private receive(text:string) {
     let msg:ServerMessage
@@ -267,7 +263,6 @@ export class FriendClient {
         this.notice=''
         this.pingAt=this.retryUntil=this.failures=this.secondsLeft=0
         this.recovery=undefined
-        this.previous=undefined
         this.updateRoom(msg.room,true)
         this.mark(now)
         return
@@ -286,11 +281,8 @@ export class FriendClient {
         if (!this.room || this.room.status==='lobby' || msg.round!==this.room.round) return
         let state:State
         try { state=msg.type==='frame'?unpack(msg.state):msg.state } catch { return }
-        if (state?.players?.length!==this.room.seats.length || (this.latest && this.latest.tick>state.tick)) return
-        this.previous=this.latest
-        this.latest=state
+        if (state?.players?.length!==this.room.seats.length || !this.snapshots.push(state,now)) return
         if(state.phase==='end' && !this.settlement&&!this.room.arena)this.settlement=this.recordMode?'pending':'unavailable'
-        this.sampledAt=now
         this.changed('frame')
         return
       }
@@ -310,9 +302,11 @@ export class FriendClient {
     }
   }
   private updateRoom(room:Room,welcome=false) {
-    if (room.status==='lobby' || room.round!==this.room?.round) {
-      this.previous=this.latest=undefined
+    if (room.status==='lobby'||room.code!==this.room?.code||room.round!==this.room.round) {
+      this.snapshots.clear()
       this.settlement=undefined
+    }else if(welcome||room.epoch!==this.room.epoch||room.paused||room.countdown||room.waiting.length){
+      this.snapshots.hold()
     }
     this.room=room
     if (this.me<0) return this.finish('你的座位已失效')

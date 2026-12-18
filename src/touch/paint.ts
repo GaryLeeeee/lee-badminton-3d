@@ -8,7 +8,8 @@ type Color = string | CanvasGradient
 type Align = 'center' | 'left' | 'right'
 export type Icon = 'back' | 'next' | 'close' | 'sound' | 'muted' | 'play' | 'pause' | 'settings' | 'edit' |
   'help' | 'single' | 'double' | 'sun' | 'sunset' | 'moon' | 'home' | 'restart' | 'check' |
-  'auto' | 'smash' | 'drop' | 'clear' | 'dash' | 'feather' | 'trophy' | 'megaphone'
+  'auto' | 'smash' | 'drop' | 'clear' | 'dash' | 'feather' | 'trophy' | 'megaphone' |
+  'target' | 'star' | 'lock' | 'chart'
 
 export class Paint {
   targets: Target[] = []
@@ -64,6 +65,16 @@ export class Paint {
     const arc = (x: number, y: number, r: number, start = 0, end = tau) =>
       this.dot(x, y, r, undefined, col, 2.1, start, end)
     switch (which) {
+      case 'target':
+        arc(0,0,9.2,.05,4.93);arc(0,0,5,.08,4.98)
+        stroke([0,0,8.5,-8.5]);fill([4,-4,4,-8,8,-12,8,-8,12,-8,8,-4]);break
+      case 'star':
+        fill([0,-11,3.3,-3.7,11,-3,5,2.2,6.7,10,0,6,-6.7,10,-5,2.2,-11,-3,-3.3,-3.7]);break
+      case 'lock':
+        arc(0,-3,5,Math.PI,tau);this.rect(-8,-3,16,13,3,col);break
+      case 'chart':
+        for(let i=0;i<3;i++)this.rect(-9+i*7,1-i*5,4.3,8+i*5,1.4,col)
+        break
       case 'back': case 'next':
         if (which === 'back') c.scale(-1, 1)
         stroke([-3, -6, 3, 0, -3, 6], 2.6); break

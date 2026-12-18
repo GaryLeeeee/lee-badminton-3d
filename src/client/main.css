@@ -94,6 +94,13 @@ h1:after{left:1.95em;width:1.92em;bottom:.037em;height:.024em;opacity:.9}
 .start{height:clamp(62px,9.24vh,104px);position:relative;width:100%;border-radius:1.03rem;justify-content:start;gap:1.1rem;padding:0 1.57rem;overflow:hidden}
 .start strong{font:900 1.67rem/1.16 var(--display);letter-spacing:.06em;transform:skewX(-6deg)}
 .start>:last-child{margin-left:auto}
+.home-play{display:grid;grid-template-columns:1.38fr 1fr;gap:.68rem}
+.home-play .start{justify-content:center;gap:.58rem;padding:0 .34rem;white-space:nowrap;min-width:0}
+.home-play .start strong{font-size:1.36rem;margin-left:0}
+.home-play .train{color:#082440;background:linear-gradient(105deg,#9bf3ff,#54caff);box-shadow:0 5px 0 #238cbe,0 9px 28px #0b152650}
+.home-play .train:active{box-shadow:0 1px 0 #238cbe;transform:translateY(4px)}
+.home-play .train svg{width:1.54rem;height:1.54rem}
+.home-play .train strong{font-size:1.2rem}
 .start.launch{color:#0b222e;background:linear-gradient(109deg,#e0ff56,#bbf52e);box-shadow:0 5px 0 #77aa21,0 9px 28px #0b152650}
 .start.launch:before,.start.join:before{content:"";position:absolute;height:150%;top:-25%;right:3rem;width:5.4rem;transform:skewX(-26deg);
  background:linear-gradient(90deg,transparent 3%,#fff4 3% 12%,transparent 12% 20%,#fff4 20% 42%,transparent 42% 50%,#fff4 50% 100%)}
@@ -151,6 +158,29 @@ h3{font-size:1rem}
 .primary:not(:disabled):hover{filter:brightness(1.06);transform:translateY(-1px)}
 .neutral:not(:disabled):hover,.light:not(:disabled):hover{background-color:#ffffff29}
 .btn:disabled{color:#a5b6cf;background:#395271;border:0;box-shadow:none}
+.gym{width:41rem}
+.gym .options button{padding:.6rem .38rem}
+.gym .gym-tabs .chosen{background:var(--lime)}
+.gym-box{padding:1.03rem 1.1rem;border-radius:1rem;background:linear-gradient(110deg,#204f8a,#173c67);margin:1.2rem 0 1rem;border:1px solid #81c3ff38}
+.gym-box header{display:flex;align-items:center;position:static;gap:.52rem;font-size:1.08rem}
+.gym-box header svg,.gym-box header span,.gym-finish b{color:var(--lime)}
+.gym-box header span{font-size:.9rem;margin-left:auto}
+.gym-box p,.gym-finish p{color:#daeaff;font-size:.93rem;line-height:1.6;margin:.55rem 0 .9rem}
+.gym-box p:last-child{margin-bottom:0}
+.gym-levels,.gym-metrics,.gym-skills{display:grid;grid-template-columns:repeat(3,1fr);gap:.56rem}
+.gym-levels button,.gym-metrics div{display:flex;flex-direction:column;align-items:center;gap:.33rem;border:1px solid #a6ddff26;background:#081e3b78;border-radius:.75rem;padding:.78rem .33rem;font-size:.94rem}
+.gym-levels button.chosen{color:var(--lime);border-color:var(--lime)}
+.gym-levels button:disabled{opacity:.6}
+.gym-levels small,.gym-metrics small{font-size:.83rem;color:#b4d0e9}
+.gym-metrics strong{font-size:1.3rem}
+.gym-skills{font-size:.89rem;margin-top:.72rem;gap:.42rem}
+.gym-skills b{color:#9de2ff}
+.gym-finish{text-align:center;margin-bottom:1.2rem}
+.gym .stars{color:#ffda62;font-size:1.08rem;line-height:1.2;letter-spacing:.18em}
+.gym .stars i{color:#5f80a3;font-style:normal}
+.gym-finish .stars{font-size:1.76rem}
+.gym-finish h2{font-size:2.28rem;color:var(--lime)}
+.gym .note{font-size:.9rem;margin-top:1rem;text-align:center}
 .small-panel{width:24.5rem}
 .copy-panel{width:33rem}
 .copy-panel input{display:block;width:100%;font:700 1rem/1.6 Digits;margin-top:1rem}
@@ -298,7 +328,10 @@ h3{font-size:1rem}
   .lineup{margin-top:1.12rem}
   .actions{margin-top:1rem}
 }
-@media (max-width:963px){.hero{left:4.9vw;width:32vw;min-width:251px}
+@media (max-width:963px){
+  .home-play .start strong{font-size:1.15rem}
+  .home-play .train strong{font-size:1.06rem}
+  .hero{left:4.9vw;width:32vw;min-width:251px}
   h1{font-size:8.4vw}
   .modes button{gap:.3rem}
   .modes small{font-size:.88rem}

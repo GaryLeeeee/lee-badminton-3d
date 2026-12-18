@@ -36,6 +36,7 @@ flowchart LR
 | 触屏操作与菜单 | [game.ts](../src/touch/game.ts) · [layout.ts](../src/touch/layout.ts) · [menus.ts](../src/touch/menus.ts) · [hud.ts](../src/touch/hud.ts) | 多指输入、安全区、阵容设置与对局按钮 |
 | 按键、菜单、比分 | [input.ts](../src/client/input.ts) · [ui.ts](../src/client/ui.ts) · [hud.ts](../src/client/hud.ts) | 玩家按键分配、房间界面、回合提示与计分板 |
 | 比赛规则、机器人 | [model.ts](../src/game/model.ts) · [sim.ts](../src/game/sim.ts) | 状态类型、双打轮转、接球分工、难度与计分 |
+| 训练场 | [训练规则](../src/game/training.ts) · [记录与进度](../src/game/training-center.ts) · [触屏界面](../src/touch/training.ts) · [键盘界面](../src/client/training.ts) | 喂球、落点评分、星级和本机存档 |
 | 球路与判罚 | [flight.ts](../src/game/flight.ts) | 按球种计算阻力与轨迹，判断触网、落点和发球区 |
 | 画面与音效 | [stage.ts](../src/visuals/stage.ts) · [athlete.ts](../src/visuals/athlete.ts) · [audio.ts](../src/client/audio.ts) | Three.js 渲染、球员动作、画质调整与 Web Audio 音效 |
 | 联机与重连 | [net.ts](../src/client/net.ts) · [protocol.ts](../src/game/protocol.ts) · [hub.ts](../src/server/hub.ts) | 消息类型、座位管理、准备、快照和断线接管 |
@@ -48,7 +49,8 @@ flowchart LR
 - 座位从 0 开始，蓝队为 0、2，橙队为 1、3。双打根据预计接球点分配追球者，队友负责补位。机器人难度影响反应时间、移动速度、选球和击球误差。
 - [动作判定](../src/game/technique.ts) 与 [机器人选球](../src/game/tactics.ts) 复用同一球场坐标和固定步长。跳杀、假吊、扑救仍分别使用杀球、吊球、挑球轨迹。只有实际触球才增加击球统计。
 - 触屏按下发送一次 `seq`，滑动与松开用同一序号修改 `aim` 和 `feint`。服务端校验方向、出手窗口、体力、收拍和触球位置。旧房间缺少 `techniques` 时继续使用点按输入。紧凑快照在旧球员数组尾部追加动作字段。
-- 客户端在相邻快照间插值。跨击球、阶段变化和暂停时直接使用新状态，避免把前后两条球路连成一条。
+- [训练场](../src/game/training.ts)复用 `Match` 的飞行、挥拍和判罚。每球按实际动作与落点评分，结束时写入本机 `feather-training-v1`，只存汇总、最佳成绩和星级。
+- [快照缓冲](../src/game/snapshot.ts)最多保留 4 帧，按服务端 tick 和到包抖动调整插值。接球前逐步消除延迟，显示时间不回退，不预测命中。跨击球、阶段变化、暂停或长时间断流直接跟随新状态。
 
 ## 微信好友房
 

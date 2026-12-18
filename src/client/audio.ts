@@ -1,4 +1,5 @@
 import type {State, Stroke} from '../game/model'
+import type {Training} from '../game/training'
 import shuttle from '../audio/shuttle.wav'
 
 // Some native Web Audio bridges return a detached copy from getChannelData.
@@ -49,9 +50,9 @@ export class Sound {
     this.ctx=this.channel=this.noise=this.clips=undefined
     this.fallback=false
   }
-  align(s:State) {
+  align(s:State,training?:Training) {
     this.hit=s.hits
-    this.points=s.score[0]+s.score[1]
+    this.points=training?.stats.attempts??s.score[0]+s.score[1]
     this.end=s.phase==='end'
   }
   mute(on:boolean) {
@@ -148,15 +149,15 @@ export class Sound {
     this.air(1700,327,.273,.13*pow,.01,.041)
     if(kind==='smash')this.tone(164,66,.168,.27)
   }
-  observe(s:State,mine:number){
+  observe(s:State,mine:number,training?:Training){
     if(s.hits!==this.hit){
       if (s.hits>this.hit) this.impact(s.flight?.stroke)
       this.hit=s.hits
     }
-    const points=s.score[0]+s.score[1]
-    if(points!==this.points&&s.winner!==-1){
+    const points=training?.stats.attempts??s.score[0]+s.score[1]
+    if(points!==this.points&&(training?.feedback||s.winner!==-1)){
       this.points=points
-      const won=s.winner===mine
+      const won=training?.feedback?.good??s.winner===mine
       this.air(700,310,.144,.17)
       const chord=won?[659,988,1318]:[494,369]
       chord.forEach((v,i)=>this.tone(v,v*.988,.276,.15,.075+i*.088))
@@ -167,7 +168,7 @@ export class Sound {
     }
     if(!this.end&&s.phase==='end'){
       this.end=true
-      const won=s.winner===mine
+      const won=training?(training.course.mode!=='stage'||training.stars>0):s.winner===mine
       const melody=won?[523,659,784,1047,1319,1568,2093]:[440,392,330,294]
       melody.forEach((n,i)=>{
         this.tone(n,n,.61,.132,i*.11)
