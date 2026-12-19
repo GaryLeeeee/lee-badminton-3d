@@ -1,6 +1,8 @@
+import type { Outfit } from './outfit'
+
 export type Team = 0 | 1
 export type Skill = 1 | 2 | 3
-export type Seat = { name: string; bot: Skill | 0; id: string; ready: boolean; online: boolean }
+export type Seat = { name: string; bot: Skill | 0; id: string; ready: boolean; online: boolean; outfit?: Outfit }
 export type Rules = { doubles: boolean; target: 5 | 11 | 21; venue: 0 | 1 | 2 }
 export type Shot = 'auto' | 'clear' | 'drop' | 'smash'
 export type Stroke = Exclude<Shot, 'auto'> | 'serve' | 'drive' | 'lift'

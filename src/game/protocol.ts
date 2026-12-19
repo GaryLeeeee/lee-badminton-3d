@@ -1,18 +1,25 @@
 import type { ArenaMode, QueueState, RankCard, RankReceipt } from './arena'
 import type { Input, Rules, Seat, Skill, State } from './model'
+import { readOutfit, type Outfit } from './outfit'
 import type { PackedState } from './frames'
 import type { RecordCommand, RecordData, RecordMode, RecordStatus, WinTotals } from './records'
 
 export const PORT=3789, DISCOVERY_PORT=43789
-export const FRIEND_VERSION='0.7.0'
+export const FRIEND_VERSION='0.8.0'
 export const FRIEND_GRACE_MS=45_000, STAND_IN_MS=75_000
 export const FRIEND_WINDOW_MS=FRIEND_GRACE_MS+STAND_IN_MS
 export type RoomStage='lobby'|'playing'|'ended'
 export type Room = {
   code:string; host:string; rules:Rules; seats:(Seat|null)[]; status:RoomStage
-  paused:boolean; waiting:string[]; round:number; techniques?:true
+  paused:boolean; waiting:string[]; round:number; techniques?:true; outfits?:true
   arena?:ArenaMode; retired?:number; intro?:true
   invite?:string; nicknames?:true; waitSeconds?:number; countdown?:number; countdownBot?:true; standIns?:number[]; epoch?:number
+}
+// A newer peer may send options that this renderer does not know yet.
+export function normalizeRoomOutfits(room:Room){
+  for(const seat of room.seats){
+    if(seat&&seat.outfit!==undefined)seat.outfit=seat.bot?undefined:readOutfit(seat.outfit)
+  }
 }
 export type RoomCard = { code:string; title:string; occupied:number; cap:2|4; target:number; address:string }
 export type ServerMessage =
@@ -31,19 +38,20 @@ export type ServerMessage =
   | {type:'left'; text:string}
   | {type:'pong'; sent:number}
 export type Request =
-  | {type:'queue'; mode:ArenaMode; doubles:boolean; compact?:1}
+  | {type:'queue'; mode:ArenaMode; doubles:boolean; outfit?:Outfit; compact?:1}
   | {type:'confirmMatch'; offer:string}
   | {type:'cancelMatch'}
   | {type:'rank'}
   | {type:'book'; command:RecordCommand}
   | {type:'browse'}
   | {type:'ping'; sent:number}
-  | {type:'create'; name:string; rules:Rules; compact?:1}
-  | {type:'join'; name:string; code:string; invite?:string; compact?:1}
+  | {type:'create'; name:string; rules:Rules; outfit?:Outfit; compact?:1}
+  | {type:'join'; name:string; code:string; invite?:string; outfit?:Outfit; compact?:1}
   | {type:'resume'; token:string; code:string; compact?:1}
   | {type:'recover'; id:string; code:string; compact?:1}
   | {type:'leave'}
   | {type:'rename'; name:string}
+  | {type:'dress'; outfit:Outfit}
   | {type:'move'; at:number}
   | {type:'ready'; ready:boolean}
   | {type:'bot'; at:number; level:Skill|0}

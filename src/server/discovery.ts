@@ -13,10 +13,14 @@ export function adapters() {
 const priority=(name:string)=>/^(en\d|wi-?fi|eth|以太网|WLAN)/i.test(name)?0: /utun|tun|vpn|bridge|vmware|vbox|docker|wsl|virtual/i.test(name)?2:1
 export const cleanIP = (raw='')=>raw.replace(/^::ffff:/,'').replace(/^::1$/,'127.0.0.1')
 const prefix='FeatherRush/1 '
+// Some hosts don't reflect their own broadcast to a second local game process.
+// This extra path is confined to the loopback interface, with zero multicast TTL.
+const localGroup='239.255.78.88'
 export class Discovery {
   private sock?:Socket
   private id=randomBytes(6).toString('hex')
-  private remote = new Map<string,{stamp:number,card:RoomCard}>()
+  private remote = new Map<string,{stamp:number,card:RoomCard,source:string}>()
+  private loopback=false
   private last=0
   private ready=false
   constructor(private port:number,private rooms:()=>RoomCard[],private notify:()=>void){}
@@ -28,6 +32,12 @@ export class Discovery {
     sock.bind(DISCOVERY_PORT,'0.0.0.0',()=>{
       try{
         sock.setBroadcast(true)
+        try{
+          sock.setMulticastTTL(0)
+          sock.setMulticastInterface('127.0.0.1')
+          sock.addMembership(localGroup,'127.0.0.1')
+          this.loopback=true
+        }catch{ /* LAN broadcast still works without a multicast-capable loopback. */ }
         this.ready=true
         this.announce()
       }catch{}
@@ -49,13 +59,20 @@ export class Discovery {
         seen.add(key)
         if(this.remote.size>=80 && !this.remote.has(key))continue
         if(JSON.stringify(this.remote.get(key)?.card)!==JSON.stringify(card))changed=true
-        this.remote.set(key,{stamp:Date.now(),card})
+        this.remote.set(key,{stamp:Date.now(),card,source:info.id})
       }
       for(const [key,val] of this.remote)if(val.card.address===ip && !seen.has(key)){this.remote.delete(key);changed=true}
       if(changed)this.notify()
     }catch{}
   }
-  list(){return [...this.remote.values()].map(item=>item.card)}
+  list(){
+    const result=new Map<string,RoomCard>()
+    for(const {card,source} of this.remote.values()){
+      const key=source+'/'+card.code
+      if(!result.has(key)||!card.address.startsWith('127.'))result.set(key,card)
+    }
+    return [...result.values()]
+  }
   tick(){
     if(!this.sock)return
     let changed=false
@@ -69,12 +86,13 @@ export class Discovery {
     this.last=Date.now()
     const payload=Buffer.from(prefix+JSON.stringify({id:this.id,port:this.port,rooms:this.rooms().slice(0,8)}))
     const addresses=new Set(adapters().filter(a=>priority(a.name)<2).map(a=>a.broadcast))
+    if(this.loopback)addresses.add(localGroup)
     for (const addr of addresses) {
       try{this.sock?.send(payload,DISCOVERY_PORT,addr,()=>{})}catch{}
     }
   }
   close(){
     try{this.sock?.close()}catch{}
-    this.sock=undefined;this.ready=false
+    this.sock=undefined;this.ready=false;this.loopback=false
   }
 }

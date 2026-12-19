@@ -1,4 +1,5 @@
 import { emptyInput, STEP, teamOf, type State, type Skill, type Shot, type Seat, type Aim, type Input } from '../game/model'
+import { Fitting, sameOutfit } from '../game/outfit'
 import { FriendClient } from '../online/client'
 import { announcementKey, clientVersion, hasNewAnnouncement } from './announcements'
 import { ArenaProfile } from './arena-profile'
@@ -12,12 +13,15 @@ import { preferenceKey, readPreferences, localPlayers, type Preferences } from '
 import { direction, hitTarget, type Layout, type Action, type Target } from './layout'
 import type { Contact, TouchHost, TouchPhase, LaunchQuery, ShareCard } from './host'
 
-export type Page = 'home' | 'announcements' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records' | 'arena' |
+export type Page = 'home' | 'wardrobe' | 'announcements' | 'settings' | 'controls' | 'help' | 'playing' | 'paused' | 'quit' | 'result' | 'friends' | 'lobby' | 'records' | 'arena' |
   'training' | 'training-log' | 'training-result'
 
 export class TouchGame {
   page: Page = 'home'
   readonly prefs: Preferences
+  fitting?:Fitting
+  private rotating?:Contact
+  temporaryOutfit=false
   announcementUnread: boolean
   seats: Seat[] = []
   match?: Match
@@ -109,7 +113,7 @@ export class TouchGame {
     if(this.net.status!=='idle')this.net.leave()
     this.match=undefined;this.seats=[]
     this.code=code;this.pageTo('friends')
-    this.net.join(code,invite,this.prefs.nickname)
+    this.net.join(code,invite,this.prefs.nickname,this.prefs.outfit)
   }
   get state() { return this.match?.s ?? this.frame ?? this.net.latest }
   get training(){return this.match instanceof Training ? this.match : undefined}
@@ -197,8 +201,12 @@ export class TouchGame {
       this.selected=-1
       if (room.status==='lobby') {
         this.frame=undefined; this.seats=[]
-        if (this.page!=='lobby') this.pageTo('lobby')
+        // A peer editing their nickname or ready status must not close my preview.
+        const fittingHere=room.outfits&&this.fitting?.at===this.me
+        if(this.page!=='lobby'&&!fittingHere)this.pageTo('lobby')
       } else {
+        // The first frame opens the match. A room update can precede it.
+        if(this.fitting)this.pageTo('lobby')
         this.seats=room.seats as Seat[]
         if(room.countdown && this.frame && this.page!=='playing')this.pageTo('playing')
       }
@@ -229,7 +237,7 @@ export class TouchGame {
           if(action!==a.mode){a.mode=action;a.load()}
         }else if(action==='singles'||action==='doubles')a.doubles=action==='doubles'
         else if(action==='refresh-rank')a.load()
-        else if(action==='seek'&&(a.mode==='quick'||a.rating))net.seek(a.mode,a.doubles)
+        else if(action==='seek'&&(a.mode==='quick'||a.rating))net.seek(a.mode,a.doubles,this.prefs.outfit)
         else if(action==='records')return false
       }
       this.revision++
@@ -243,8 +251,8 @@ export class TouchGame {
       if (action.startsWith('digit-') && this.code.length<6) this.code+=action.slice(6)
       else if (action==='erase') this.code=this.code.slice(0,-1)
       else if (action==='clear-code') this.code=''
-      else if (action==='create') net.create(this.prefs.rules,this.prefs.nickname)
-      else if (action==='join') net.join(this.code,undefined,this.prefs.nickname)
+      else if (action==='create') net.create(this.prefs.rules,this.prefs.nickname,this.prefs.outfit)
+      else if (action==='join') net.join(this.code,undefined,this.prefs.nickname,this.prefs.outfit)
       else return false
     } else if (room && this.page==='lobby') {
       const at=this.selected, seat=room.seats[at]
@@ -267,13 +275,38 @@ export class TouchGame {
   }
 
   private save() {
-    try { this.host.save(preferenceKey, this.prefs) } catch { /* Play without persistence. */ }
+    try { this.host.save(preferenceKey, this.prefs);this.temporaryOutfit=false;return true }
+    catch { return false }
+  }
+  private outfitAction(action:Action){
+    const {net,prefs}=this, room=net.room
+    const inLobby=room?.status==='lobby'&&room.outfits&&net.status==='connected'
+    if(action==='wardrobe'){
+      if(!(this.page==='home'&&net.status==='idle'||this.page==='lobby'&&inLobby))return
+      this.fitting=new Fitting(room?.seats[this.me]?.outfit??prefs.outfit,this.me)
+      this.pageTo('wardrobe')
+    }else if(this.fitting){
+      if(action==='wear-save'||action==='back'){
+        if(action==='wear-save'){
+          if(room&&!inLobby)return
+          const outfit=prefs.outfit=this.fitting.draft
+          this.temporaryOutfit=!this.save()
+          const current=room?.seats[this.me]?.outfit
+          if(inLobby&&(!current||!sameOutfit(outfit,current)))net.send({type:'dress',outfit})
+        }
+        this.pageTo(room?'lobby':'home')
+      }else{
+        this.fitting.select(action)
+        this.revision++
+      }
+    }
   }
   private pageTo(next: Page) {
     if(this.page==='arena'&&next!=='arena')this.arena.close()
     if(this.page==='records'&&next!=='records')this.book.close()
     if(this.page==='training-log'&&next!=='training-log')this.gym.clearing=false
     this.release()
+    if(next!=='wardrobe')this.fitting=undefined
     this.page = next
     this.revision++
   }
@@ -340,6 +373,10 @@ export class TouchGame {
         if(this.previous==='arena')this.arena.load()
       }
       else{this.book.act(action,p.nickname);this.revision++}
+      return
+    }
+    if(!this.invitation&&action!=='leave'&&(this.page==='wardrobe'||action==='wardrobe')){
+      this.outfitAction(action)
       return
     }
     if (this.roomAction(action)) return
@@ -459,6 +496,7 @@ export class TouchGame {
     if (this.swipe) this.send({gesture:'cancel'})
     this.swipe=undefined; this.aimHint=undefined; this.tapPulse=undefined
     this.stickId = undefined
+    this.rotating=undefined
     this.pressed.clear()
     this.stick = direction(0, 0)
     this.input = {...emptyInput(), assist: this.prefs.assist, seq:this.frame?this.input.seq:0}
@@ -478,6 +516,17 @@ export class TouchGame {
     if (layout.portrait) return
     if (phase === 'cancel' && !contacts.length) { this.release(); return }
     const points = contacts.map(p => layout.local(p))
+    if(phase==='move'&&this.fitting){
+      const point=points.find(p=>p.id===this.rotating?.id)
+      if(point&&this.rotating){
+        const wasTurned=this.fitting.turned
+        this.fitting.turn((point.x-this.rotating.x)*.021)
+        this.rotating=point
+        // The preview renders continuously. Repaint the 2D menu only when the hint changes.
+        if(wasTurned!==this.fitting.turned)this.revision++
+      }
+      return
+    }
     // A single multi-touch event may contain both an aim and a hit.
     if (phase === 'start' && this.page === 'playing' && !this.waiting && !this.invitation && this.stickId === undefined) {
       const stick = points.find(p => layout.controlAt(p)?.action === 'stick')
@@ -491,6 +540,7 @@ export class TouchGame {
       if (phase === 'start') {
         if (this.pressed.has(p.id)) continue
         const action = hitTarget(targets, p)
+        if(action==='wear-turn'&&this.fitting&&!this.rotating)this.rotating=p
         if (action) this.pressed.set(p.id, action)
         else if (this.page === 'playing' && !this.waiting && !this.invitation) {
           const pad = layout.controlAt(p)
@@ -505,7 +555,8 @@ export class TouchGame {
       } else {
         const action = this.pressed.get(p.id)
         this.pressed.delete(p.id)
-        if (p.id === this.stickId) {
+        if(p.id===this.rotating?.id)this.rotating=undefined
+        else if (p.id === this.stickId) {
           this.stickId = undefined
           this.move(layout)
         } else if (p.id === this.swipe?.id) {

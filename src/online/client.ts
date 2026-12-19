@@ -1,6 +1,7 @@
 import type { ArenaMode, QueueState, RankReceipt } from '../game/arena'
+import type { Outfit } from '../game/outfit'
 import type { Input, Rules, State } from '../game/model'
-import { friendCodePattern, FRIEND_GRACE_MS, FRIEND_WINDOW_MS, invitePattern, type Request, type Room, type ServerMessage } from '../game/protocol'
+import { friendCodePattern, FRIEND_GRACE_MS, FRIEND_WINDOW_MS, invitePattern, normalizeRoomOutfits, type Request, type Room, type ServerMessage } from '../game/protocol'
 import { SnapshotBuffer } from '../game/snapshot'
 import { unpack } from '../game/frames'
 import type { RecordMode, RecordStatus, WinTotals } from '../game/records'
@@ -61,16 +62,16 @@ export class FriendClient {
   get me() { return this.room?.seats.findIndex(s => s?.id === this.id) ?? -1 }
   get frozen() { return this.status !== 'connected' || !!this.room?.paused || !!this.room?.waiting.length || !!this.room?.countdown }
   get busy() { return this.status === 'connecting' || this.status === 'reconnecting' }
-  seek(mode:ArenaMode,doubles:boolean){this.enter({type:'queue',mode,doubles})}
+  seek(mode:ArenaMode,doubles:boolean,outfit?:Outfit){this.enter({type:'queue',mode,doubles,outfit})}
   confirm(){
     const offer=this.queue?.offer
     if(offer&&!this.queue?.accepted)this.send({type:'confirmMatch',offer})
   }
-  create(rules:Rules,name='') { this.enter({type:'create',rules:{...rules},name}) }
-  join(code:string,invite?:string,name='') {
+  create(rules:Rules,name='',outfit?:Outfit) { this.enter({type:'create',rules:{...rules},name,outfit}) }
+  join(code:string,invite?:string,name='',outfit?:Outfit) {
     if (invite!==undefined && (!invitePattern.test(invite)||!friendCodePattern.test(code))) return this.error('邀请无效，请好友重新分享')
     if (!friendCodePattern.test(code)) return this.error('请输入正确的六位房间码')
-    this.enter({type:'join',code,name,invite})
+    this.enter({type:'join',code,name,invite,outfit})
   }
   private mark(now:number) {
     if (!this.store || !(this.room?.invite||this.room?.arena) || this.status!=='connected') return
@@ -308,6 +309,7 @@ export class FriendClient {
     }else if(welcome||room.epoch!==this.room.epoch||room.paused||room.countdown||room.waiting.length){
       this.snapshots.hold()
     }
+    normalizeRoomOutfits(room)
     this.room=room
     if (this.me<0) return this.finish('你的座位已失效')
     this.changed(welcome?'welcome':'room')

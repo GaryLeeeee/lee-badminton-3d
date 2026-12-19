@@ -84,13 +84,13 @@ function playerTags(p:Paint, stage:Stage, s:State) {
     const i=(me+offset)%s.players.length, mine=i===me, player=s.players[i]
     const seat=net.room?.seats[i]
     if (player.jump || player.swing && player.reachY>2.1) continue
-    const tag=stage.project(player.x,player.dive?1.72:2.16,player.z,me)
+    const tag=stage.playerLabel(player,me)
     const name=!seat?'我':mine?'我 · '+seat.name:seat.bot?
       (net.room?.standIns?.includes(i)?'代打 · ':'AI · ')+seat.name:seat.name
     p.c.font='bold 12px sans-serif'
     const width=p.c.measureText(name).width
     const r=clamp(Math.ceil(width/2)+7,14,62)
-    const tx=(tag.x-left)/scale, ty=(tag.y-top)/scale-(net.room?13:2)
+    const tx=(tag.x-left)/scale, ty=(tag.y-top)/scale-15
     let x=clamp(tx,r+2,w-r-2), y=ty
     // Slide a wide tag sideways first. Its pointer stays anchored to the player.
     // If that is not enough, move up by the actual overlap, including the pointer.

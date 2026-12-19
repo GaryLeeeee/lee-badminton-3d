@@ -5,13 +5,15 @@ import { Coast } from './coast'
 import { Crowd } from './crowd'
 import { court, lightPalettes } from './court'
 import { Shuttle } from './shuttle'
-import { clamp, sideOf, teamOf, type State, type Rules } from '../game/model'
+import { originals, type Outfit, type Fitting } from '../game/outfit'
+import { clamp, sideOf, teamOf, type State, type Rules, type Seat, type Player } from '../game/model'
 import { canReach, diveTime, jumpWindow, receiving } from '../game/technique'
 import type { Training } from '../game/training'
-import { ground, group, paint, PI, TAU, V } from './art'
+import { ground, group, paint, PI, TAU, V, withTouchSurfaces } from './art'
 
 export interface VideoPrefs {quality:0|1|2; cues:boolean; fx:boolean; camera:0|1}
-export interface Viewport { innerWidth:number; innerHeight:number; devicePixelRatio:number; compact?:boolean }
+export interface Viewport { innerWidth:number; innerHeight:number; devicePixelRatio:number; compact?:boolean; surface?:()=>HTMLCanvasElement }
+export interface Preview { fitting:Fitting; x:number; y:number; height:number }
 const marker=(color:string, local:boolean)=>{
   const m=paint(256,256,c=>{
     c.strokeStyle=color;c.lineWidth=local?11:7;c.beginPath();c.arc(128,128,110,0,TAU);c.stroke()
@@ -68,7 +70,7 @@ export class Stage {
   private frames=0
   private lastUpdate=0
   readonly renderer:T.WebGLRenderer
-  constructor(canvas:HTMLCanvasElement,readonly prefs:VideoPrefs,private viewport:Viewport=window) {
+  constructor(canvas:HTMLCanvasElement,readonly prefs:VideoPrefs,private viewport:Viewport=window,initial?:Outfit) {
     this.renderer=new T.WebGLRenderer({canvas,antialias:!viewport.compact||prefs.quality!==0,
       powerPreference:viewport.compact?'default':'high-performance',alpha:false})
     this.renderer.setClearColor(0x90dff7)
@@ -88,7 +90,7 @@ export class Stage {
     court(this.floor)
     this.bar=ground(this.floor,new T.MeshBasicMaterial({color:0xd1ff84,transparent:true,opacity:.18,depthWrite:false}),
         0,.011,0,1,1)
-    this.athletes=[0,1,2,3].map(i=>new Athlete(this.world,i))
+    this.athletes=[0,1,2,3].map(i=>new Athlete(this.world,i,i===0?initial:undefined))
     this.rings=this.athletes.map(()=>ground(this.world,this.shade,0,.02,0,1.19,1.19))
     this.bird=new Shuttle(this.world)
     this.setVenue(0); this.resize()
@@ -116,21 +118,41 @@ export class Stage {
     this.renderer.shadowMap.enabled=!this.viewport.compact&&this.quality!==0
     this.camera.updateProjectionMatrix()
   }
-  private draw(t:number,dt:number) {
-    if(this.width!==this.viewport.innerWidth||this.height!==this.viewport.innerHeight||this.quality!==this.prefs.quality)this.resize()
-    this.sea.animate(t,this.camera)
-    this.renderer.render(this.scene,this.camera)
+  private prepare(dt:number) {
+    // Resizing clears the WebGL buffer. Always do it before framing and drawing.
+    const previous=this.adaptive
     if(!this.viewport.compact && this.quality===1 && dt>0 && dt<.18) {
       this.frames++;this.frameAvg+=dt
       if(this.frames>105){
         const fps=this.frames/this.frameAvg
-        if(fps<39 && this.adaptive>.76){this.adaptive-=.125;this.resize()}
-        else if(fps>57 && this.adaptive<1.375 && this.viewport.devicePixelRatio>this.adaptive){this.adaptive+=.125;this.resize()}
+        if(fps<39 && this.adaptive>.76)this.adaptive-=.125
+        else if(fps>57 && this.adaptive<1.375 && this.viewport.devicePixelRatio>this.adaptive)this.adaptive+=.125
         this.frames=0;this.frameAvg=0
       }
     }
+    if(this.width!==this.viewport.innerWidth||this.height!==this.viewport.innerHeight||
+      this.quality!==this.prefs.quality||previous!==this.adaptive)this.resize()
   }
-  home(dt:number,{venue,doubles}:Rules) {
+  private draw(t:number) {
+    this.sea.animate(t,this.camera)
+    this.renderer.render(this.scene,this.camera)
+  }
+  private dress(athlete:Athlete,outfit:Outfit) {
+    if(athlete.wearing(outfit))return
+    const build=()=>athlete.wear(outfit)
+    if(this.viewport.surface)withTouchSurfaces(this.viewport.surface,build)
+    else build()
+  }
+  lineup(local:Outfit,me=0,seats?:readonly (Seat|null)[]) {
+    for(const a of this.athletes){
+      // Old rooms have no outfit capability. Keep my local look, and use
+      // the original roster for bots and players on earlier versions.
+      const seat=seats?.[a.i]
+      this.dress(a,seat?.outfit??(a.i===me&&!seat?.bot?local:originals[a.i]))
+    }
+  }
+  home(dt:number,{venue,doubles}:Rules,preview?:Preview) {
+    this.prepare(dt)
     this.play=false;this.time+=dt;const t=this.time
     this.setVenue(venue)
     if(this.crowd)this.crowd.root.visible=false
@@ -142,6 +164,26 @@ export class Stage {
     const span=h*ratio
     this.world.rotation.y=0
     this.floor.rotation.y=-.175
+    if(preview){
+      const {fitting,x,y,height}=preview
+      const player=this.athletes[fitting.seat]
+      this.dress(player,fitting.draft)
+      for(const a of this.athletes)a.root.visible=a===player
+      player.root.position.set(0,0,5.11)
+      player.root.rotation.y=fitting.angle+.08*sideOf(player.i)
+      player.pose(t,dt,'home')
+      const ring=this.rings[player.i]
+      ring.visible=true;ring.material=this.selected
+      ring.position.set(0,.019,5.11);ring.scale.setScalar(1)
+      this.camera.fov=2*Math.atan(2.28/(9.1*height))*180/PI
+      this.camera.position.set(0,1.54,9.66)
+      this.camera.lookAt(0,1.085,5.11)
+      // Centre the player in the free area, with no perspective skew.
+      this.camera.setViewOffset(this.width,this.height,(.5-x)*this.width,(.5-y)*this.height,this.width,this.height)
+      this.draw(t)
+      return
+    }
+    if(this.camera.view?.enabled)this.camera.clearViewOffset()
     this.camera.fov=2*Math.atan(h/9.1)*180/PI
     this.camera.updateProjectionMatrix()
     const fx=this.prefs.fx
@@ -164,11 +206,12 @@ export class Stage {
       }
       a.pose(t,dt,doubles?'team':'home')
     }
-    this.draw(t,dt)
+    this.draw(t)
   }
   game(s:State,rules:Rules,me:number,dt:number,localTwo=-1,training?:Training) {
     const sign=sideOf(me),p=s.players[me]
     if(!p)return
+    this.prepare(dt)
     this.time+=dt;const t=this.time
     const active=s.phase==='rally',done=!training&&(s.phase==='point'||s.phase==='end')
     this.world.rotation.y=sign>0?0:PI;this.floor.rotation.y=0
@@ -186,6 +229,7 @@ export class Stage {
     const f=s.flight
     const kick=this.prefs.fx && f?.stroke==='smash' && active ? .073*Math.exp(-f.time*14) : 0
     const sway=kick*Math.sin(t*145)
+    if(this.camera.view?.enabled)this.camera.clearViewOffset()
     this.camera.fov=view.fov
     this.camera.updateProjectionMatrix()
     this.camera.position.set(this.focus+sway,view.y+kick,view.z)
@@ -228,7 +272,10 @@ export class Stage {
     }
     this.bird.root.visible=true
     this.bird.draw(s,t,this.prefs.cues&&!(zone&&s.last===me),this.prefs.fx)
-    this.draw(t,dt)
+    this.draw(t)
+  }
+  playerLabel(p:Player,me:number) {
+    return this.project(p.x,p.dive?1.72:this.athletes[p.i].labelHeight,p.z,me)
   }
   project(x:number,y:number,z:number,me:number) {
     const sign=sideOf(me)

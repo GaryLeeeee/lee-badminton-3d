@@ -6,6 +6,7 @@ import type { Awards } from './rating'
 import { Match, isOver } from '../game/sim'
 import { pack } from '../game/frames'
 import { teamOf, other, asInput, asRules, botNames, makeBot, STEP, userName, type Seat, type Skill, type Rules } from '../game/model'
+import { readOutfit, sameOutfit, type Outfit } from '../game/outfit'
 import { nickname, nicknameHint } from '../game/nickname'
 import { canStart, friendCodePattern, FRIEND_GRACE_MS, STAND_IN_MS, type Request, type Room, type RoomCard, type ServerMessage } from '../game/protocol'
 import { Discovery, adapters } from './discovery'
@@ -25,7 +26,7 @@ export interface GameSocket {
 type Client = {
   ws:GameSocket; local:boolean; id:string; token:string; match?:Table; browsing:boolean
   live:boolean; budget:number; since:number; lastInput:number; principal?:string; lastActivity:number; compact?:boolean
-  renamedAt?:number; reading?:boolean; finding?:symbol
+  renamedAt?:number; dressedAt?:number; outfit?:Outfit; reading?:boolean; finding?:symbol
 }
 type StandIn = { at:number; seat:Seat; token:string; principal?:string; until:number }
 type Table = {
@@ -47,7 +48,7 @@ function send(c:Client,msg:ServerMessage) {
 function reject(c:Client,text:string,reason?:'expired'|'notfound'|'retry'){send(c,{type:'notice',text,reason})}
 function seatOf(c:Client) { return c.match?.room.seats.findIndex(p=>p?.id===c.id) ?? -1 }
 function guest(player:Client, name:string, host=false):Seat {
-  return {id:player.id,name:userName(name),ready:host,bot:0,online:true}
+  return {id:player.id,name:userName(name),ready:host,bot:0,online:true,outfit:player.outfit}
 }
 function friendName(input:unknown,seats:Room['seats'],ownId:string) {
   const name=nickname(input)
@@ -229,7 +230,7 @@ export class Hub {
     const code=this.nextCode()
     const seats:(Seat|null)[]=Array(rules.doubles?4:2).fill(null)
     seats[0]=guest(c,this.online?friendName(name,seats,c.id):name,true)
-    const room:Room={code,techniques:true,host:c.id,seats,rules,status:'lobby',waiting:[],paused:false,round:0}
+    const room:Room={code,techniques:true,outfits:true,host:c.id,seats,rules,status:'lobby',waiting:[],paused:false,round:0}
     if(this.online){room.invite=makeId();room.nicknames=true}
     const m:Table={room,people:new Map(),missing:new Map(),standIns:new Map(),frame:0,remain:0}
     this.tables.set(code,m)
@@ -437,7 +438,7 @@ export class Hub {
     const code=this.nextCode()
     const rules:Rules={doubles,target:arenaTarget(mode),venue:randomInt(3) as Rules['venue']}
     const seats=peers.map((c,i)=>guest(c,'球友'+(i+1),true))
-    const room:Room={code,techniques:true,host:'',seats,rules,status:'playing',waiting:[],paused:false,round:1,arena:mode,epoch:1,intro:true}
+    const room:Room={code,techniques:true,outfits:true,host:'',seats,rules,status:'playing',waiting:[],paused:false,round:1,arena:mode,epoch:1,intro:true}
     const m:Table={room,people:new Map(),missing:new Map(),standIns:new Map(),frame:0,remain:0,
       game:new Match(rules,seats,true),resumeAt:Date.now()+3000}
     if(mode==='ranked')m.capture={id:makeId(16),started:Date.now(),keys:peers.map(p=>p.principal)}
@@ -547,6 +548,7 @@ export class Hub {
           }
         }
       }
+      if(msg.type==='queue'||msg.type==='join'||msg.type==='create')c.outfit=readOutfit(msg.outfit)
       if(this.online&&msg.type==='queue')return this.track(this.find(c,msg))
       if(msg.type==='create')return this.create(c,msg.name,asRules(msg.rules))
       if(msg.type==='resume'||msg.type==='recover')return this.resume(c,this.tables.get(String(msg.code).toUpperCase()),msg)
@@ -593,6 +595,16 @@ export class Hub {
       this.resetReady(room);this.update(m);return
     }
     if(room.status!=='lobby')return
+    if(msg.type==='dress'){
+      const seat=room.seats[me]!, outfit=readOutfit(msg.outfit)
+      if(!outfit)return reject(c,'装扮无效，请重新选择')
+      if(seat.outfit&&sameOutfit(seat.outfit,outfit))return
+      if(c.dressedAt&&c.lastActivity-c.dressedAt<400)return reject(c,'换装太快了，请稍后再试')
+      c.dressedAt=c.lastActivity
+      seat.outfit=outfit
+      this.update(m,false)
+      return
+    }
     if(this.online&&msg.type==='rename'){
       if(nickname(msg.name)===undefined)return reject(c,nicknameHint)
       const seat=room.seats[me]!

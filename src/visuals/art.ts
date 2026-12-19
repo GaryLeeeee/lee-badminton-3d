@@ -6,8 +6,8 @@ export const V = (x=0,y=0,z=0) => new T.Vector3(x,y,z)
 export const Y = V(0,1,0), Z = V(0,0,1)
 export type Point = [number, number, number]
 export type Tint = string | number | T.Material
-// Only the synchronous scene construction pass allocates procedural textures.
-// Keep its canvas provider scoped so desktop rendering remains independent.
+// Scope procedural texture creation to a scene or outfit build. Desktop
+// rendering uses the DOM even when a touch preview runs alongside it.
 let canvasProvider: (() => HTMLCanvasElement) | undefined
 export function withTouchSurfaces<T>(create: () => HTMLCanvasElement, build: () => T): T {
   const previous = canvasProvider

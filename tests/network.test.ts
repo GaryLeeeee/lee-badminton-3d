@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { WebSocket } from 'ws'
 import { startServer } from '../src/server/http'
 import { emptyInput } from '../src/game/model'
+import { originals } from '../src/game/outfit'
 import type { Request,ServerMessage } from '../src/game/protocol'
 
 class Wire {
@@ -34,13 +35,17 @@ test('four real sockets share a match, suspend, reconnect, and replace a missing
   const code=made.room.code
   for(const peer of [b,c,d]){
     peer.send({type:'browse'});assert.equal((await peer.take('list')).rooms[0].code,code)
-    peer.send({type:'join',name:'小羽',code})
+    peer.send({type:'join',name:'小羽',code,outfit:peer===c?originals[3]:undefined})
     const joined=await peer.take('welcome')
     assert.equal(joined.room.seats.filter(p=>!!p).length,clients.indexOf(peer)+1)
     if(peer===c)peer.pending.unshift(joined)
   }
   const full=(await host.take('room',m=>m.room.seats.every(Boolean))).room
   assert.equal(new Set(full.seats.map(s=>s!.name)).size,4)
+  assert.equal(full.outfits,true)
+  assert.deepEqual(full.seats.map(s=>s?.outfit),[undefined,undefined,originals[3],undefined])
+  host.send({type:'dress',outfit:originals[2]})
+  await b.take('room',m=>m.room.seats[0]?.outfit?.character===2)
   b.send({type:'kick',at:0})
   assert.match((await b.take('notice')).text,/房主/)
   host.send({type:'start'})
@@ -61,7 +66,10 @@ test('four real sockets share a match, suspend, reconnect, and replace a missing
   await host.take('room',m=>m.room.waiting.length===1)
   const again=new Wire(game.port);await again.take('hello')
   again.send({type:'resume',token,code})
-  assert.equal((await again.take('welcome')).room.waiting.length,0)
+  const resumed=(await again.take('welcome')).room
+  assert.equal(resumed.waiting.length,0)
+  assert.deepEqual(resumed.seats[0]?.outfit,originals[2])
+  assert.deepEqual(resumed.seats[2]?.outfit,originals[3])
   await again.take('sync',m=>m.state.tick>=tick)
   clients[2]=again
   for(const peer of clients){

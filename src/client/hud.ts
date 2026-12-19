@@ -132,7 +132,7 @@ export class HUD {
       const p=s.players[i],label=this.labels[i]
       if(!p||!label)continue
       const local=i===me||i===second
-      const {x,y}=stage.project(p.x,p.dive?1.71:2.15,p.z,me)
+      const {x,y}=stage.playerLabel(p,me)
       const overlaps=placed.some(pt=>Math.abs(x-pt.x)<85&&Math.abs(y-pt.y)<36)
       const nearBall=rally&&Math.abs(x-orb.x)<67&&Math.abs(y-15-orb.y)<47
       const show=prefs.labels && !point&&!nearBall&&!overlaps&&!p.jump&&!(p.swing&&p.reachY>2.1)&&(local||serving||rules.doubles)

@@ -23,19 +23,21 @@ export function home(p: Paint) {
   for (let i=0;i<14;i++) for (let j=0;j<5;j++)
     p.dot(x+width-71+i*7-j*1.6,y+61+j*6,1.18,'rgba(117,216,255,.22)')
   const brand = y+36
-  p.icon('feather',x+12,brand,29,lime)
-  c.save(); c.translate(x+29,brand); c.transform?.(1,0,-.17,1,0,0)
+  const logo=width/354
+  c.save();c.translate(x,brand);c.scale(logo,logo)
+  p.icon('feather',12,0,29,lime)
+  c.translate(29,0); c.transform?.(1,0,-.17,1,0,0)
   p.text('FEATHER',0,-6,12,white,'left',true,57);p.text('RUSH',0,7,14,lime,'left')
   c.restore()
-  p.round('sound',sound?'sound':'muted',x+width-19,brand,17,'rgba(8,30,62,.46)')
-  const chipW=Math.min(74,(width-148)/2)
-  for (const action of ['announcements','records'] as const) {
-    const news=action==='announcements', left=x+width-46-chipW-(news?chipW+7:0)
+  p.round('sound',sound?'sound':'muted',x+width-17,brand,16,'rgba(8,30,62,.46)')
+  const chipW=(width-50-90*logo)/3
+  for (const [i,action] of (['announcements','records','wardrobe'] as const).entries()) {
+    const left=x+90*logo+i*(chipW+5), cx=left+chipW/2
     p.target(action,left,brand-21,chipW,42)
     p.rect(left,brand-17,chipW,34,17,g.isDown(action)?'#24568c':glass,'#5488b4')
-    p.icon(news?'megaphone':'trophy',left+chipW/2-17,brand,17,lime)
-    p.text(news?'公告':'战绩',left+chipW/2+11,brand+1,15)
-    if(news&&g.announcementUnread)p.dot(left+chipW-5,brand-13,4.5,'#ff784f',ink,1.5)
+    p.icon((['megaphone','trophy','shirt'] as const)[i],cx-15,brand,16,lime)
+    p.text(['公告','战绩','装扮'][i],cx+10,brand+1,14)
+    if(!i&&g.announcementUnread)p.dot(left+chipW-5,brand-13,4.5,'#ff784f',ink,1.5)
   }
   // Hand-set, slanted title with two sports stripes.
   c.save(); c.translate(x+width*.5,y+105); c.transform?.(1,0,-.15,1,0,0)
@@ -80,7 +82,7 @@ export function home(p: Paint) {
   p.button('settings','对战设置',x,y+331,modeW,39,false,'settings',15)
   p.button('help','操作指南',x+modeW+10,y+331,modeW,39,false,'help',15)
   const botInfo = rules.doubles && (bots[1]!==bots[2] || bots[1]!==bots[3]) ? '自定义阵容' : skills[bots[1]]+'机器人'
-  p.text('单机   ·   '+botInfo+'   ·   '+rules.target+' 分制',x+width/2,y+382,12,ice)
+  p.text(g.temporaryOutfit?'存储不可用，装扮仅本次有效':'单机   ·   '+botInfo+'   ·   '+rules.target+' 分制',x+width/2,y+382,12,ice)
   const venue = Math.min(w-113,w*.733)
   p.rect(venue-106,h-58,212,44,22,glass,'rgba(190,226,255,.62)')
   p.target('prev',venue-106,h-60,53,48);p.target('next',venue+53,h-60,53,48)

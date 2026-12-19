@@ -1,5 +1,5 @@
 import {
-  Volume2, VolumeX, Settings, Maximize, Minimize, UserRound, UsersRound,
+  Shirt, Volume2, VolumeX, Settings, Maximize, Minimize, UserRound, UsersRound,
   ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronsRight, Keyboard,
   Pencil, X, SlidersHorizontal, Wifi, Network, CircleHelp, Play, Bot, CircleUserRound, Plus,
   Moon, Sun, Sunset, Pause, Copy, RefreshCw, Check, Crown, Trash2, ArrowRightLeft, Gamepad2,
@@ -10,7 +10,7 @@ import {type Prefs, type Session, localSeats, offline} from './prefs'
 import {skills,venues,teamOf,type Rules,type State} from '../game/model'
 import {canStart,type Room,type RoomCard} from '../game/protocol'
 
-const icons={Volume2,VolumeX,Settings,Maximize,Minimize,UserRound,UsersRound,ArrowLeft,ArrowRight,ChevronRight,ChevronLeft,ChevronsRight,Keyboard,Pencil,X,SlidersHorizontal,Wifi,Network,CircleHelp,Play,Bot,CircleUserRound,Plus,Moon,Sun,Sunset,Pause,Copy,RefreshCw,Check,Crown,Trash2,ArrowRightLeft,Gamepad2,Signal,Link,LogOut,Trophy,RotateCcw,Zap,MapPin,Shuttlecock,Timer,House,CircleAlert,Monitor,MoveRight,UserRoundPlus,CheckCheck,LoaderCircle,Radio,ShieldCheck,Target}
+const icons={Shirt,Volume2,VolumeX,Settings,Maximize,Minimize,UserRound,UsersRound,ArrowLeft,ArrowRight,ChevronRight,ChevronLeft,ChevronsRight,Keyboard,Pencil,X,SlidersHorizontal,Wifi,Network,CircleHelp,Play,Bot,CircleUserRound,Plus,Moon,Sun,Sunset,Pause,Copy,RefreshCw,Check,Crown,Trash2,ArrowRightLeft,Gamepad2,Signal,Link,LogOut,Trophy,RotateCcw,Zap,MapPin,Shuttlecock,Timer,House,CircleAlert,Monitor,MoveRight,UserRoundPlus,CheckCheck,LoaderCircle,Radio,ShieldCheck,Target}
 export type Icon = keyof typeof icons
 export function esc(str:string) {
   return str.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -39,10 +39,10 @@ export const mode=(doubles:boolean)=>doubles?'双打':'单打'
 const options=(act:string,titles:string[],selected:number,locked=false)=>
   `<div class="options">${titles.map((title,n)=>`<button class="${selected===n?'chosen':''}" aria-pressed="${selected===n}" data-act="${act}:${n}" ${locked?'disabled':''}>${title}</button>`).join('')}</div>`
 export function avatar(i:number,small=false) {
-  return `<span class="avatar av${i} ${small?'mini':''}" aria-hidden="true">${['07','11','19','23'][i]}</span>`
+  return `<canvas width="144" height="144" data-portrait="${i}" class="avatar av${i} ${small?'mini':''}" role="img"></canvas>`
 }
 export function top(p:Prefs){
-  return `<header>${brand}<div class="tools">${square('sound',p.sound?'关闭音效':'开启音效',p.sound?'Volume2':'VolumeX')}${square('settings','游戏设置','Settings')}${square('full',document.fullscreenElement?'退出全屏':'全屏',document.fullscreenElement?'Minimize':'Maximize')}<i></i><button class="profile" title="修改昵称" data-act="profile">${avatar(0,true)}<b>${esc(p.name)}</b>${icon('Pencil',14)}</button></div></header>`
+  return `<header>${brand}<div class="tools">${square('sound',p.sound?'关闭音效':'开启音效',p.sound?'Volume2':'VolumeX')}${square('settings','游戏设置','Settings')}${square('full',document.fullscreenElement?'退出全屏':'全屏',document.fullscreenElement?'Minimize':'Maximize')}<i></i><button class="outfit-link" data-act="wardrobe">${icon('Shirt',19)}装扮</button><button class="profile" title="修改昵称" data-act="profile">${avatar(0,true)}<b>${esc(p.name)}</b>${icon('Pencil',14)}</button></div></header>`
 }
 export function home(p:Prefs){
   const d=p.rules.doubles,v=p.rules.venue
@@ -173,11 +173,11 @@ export function lobby(room:Room,id:string,info:NetworkInfo,addr:string) {
       </div>`
   }
   function team(t:number){
-    return `<div class="team team${t}"><h3><i></i>${t===0?'蓝队':'橙队'} <small>TEAM ${t===0?'A':'B'}</small></h3>${slot(t)}${rules.doubles?slot(t+2):''}</div>`
+    return `<div class="team team${t}"><h3><i></i>${t===0?'蓝队':'橙队'} <small>TEAM ${t===0?'A':'B'}</small>${room.outfits&&teamOf(seats.indexOf(me))===t?inline('wardrobe','装扮','Shirt','locker-link'):''}</h3>${slot(t)}${rules.doubles?slot(t+2):''}</div>`
   }
   const addresses=info.local?info.addresses:[info.address]
   const address=addr||addresses[0]||info.address
-  const waiting=available?'还需要补齐空位':canStart(room)?'双方准备就绪':'等待玩家准备'
+  const waiting=!room.outfits?'旧版房主，装扮仅自己可见':available?'还需要补齐空位':canStart(room)?'双方准备就绪':'等待玩家准备'
   return panel('MATCH ROOM','对战房间',`<div class="room-line">
     <div class="code"><small>房间码</small><b>${room.code}</b></div>
     <div class="copy-address">${icon('Wifi',17)}

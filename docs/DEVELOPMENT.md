@@ -44,9 +44,9 @@ npm run serve -- --port=4789 --no-discovery
 | 多实例路由 | `npm run test:cluster` | macOS / Linux，使用临时 Redis 及两份服务进程。可用 `REDIS_SERVER` 指定本机程序路径。 |
 | 匹配压测 | `npm run test:load` | 启动独立回环服务，模拟 32 个客户端，验证队列容量、流量、费用预警和停服。 |
 | 战绩存储 | `npm run test:mysql` | 需要本机 MySQL 8 的 `mysqld`，可用 `MYSQLD` 指定路径。使用独立临时目录、Unix 套接字和受限运行账号，关闭 TCP，结束时销毁。 |
-| 真实保位时长 | `LONG_RECONNECT=1 npm test` | 额外运行约 2 分钟，覆盖 21 秒恢复、45 秒代打、51 秒回位和 121 秒超时。 |
-| 浏览器交互 | `npm run test:browser` | 需要本机 Google Chrome 和可用的局域网 IPv4。覆盖本地比赛、同屏键盘、两端及四端同步。 |
-| 局域网发现 | `npm run test:lan` | 启动两个独立服务，验证 UDP 广播、入房和发球。需要允许广播的本地网络。 |
+| 真实保位时长 | `LONG_RECONNECT=1 npm test` | 覆盖 21 秒恢复、45 秒代打、51 秒回位、121 秒超时、装扮恢复及排位断线结算。 |
+| 浏览器交互 | `npm run test:browser` | 需要本机 Google Chrome 和可用的局域网 IPv4。覆盖装扮、本地比赛、同屏键盘、训练场、两端及四端同步。 |
+| 局域网发现 | `npm run test:lan` | 启动两个独立服务，验证 UDP 发现、入房、装扮与发球。输出标明局域网或本机回环，跨设备广播需另用两台电脑验证。 |
 | 离线完整比赛 | `npm run build` 后执行 `node scripts/play.mjs` | Chrome 运行一局双打并重开。截图在 `test-results/match/`。 |
 
 浏览器测试使用 `playwright-core` 的 `chrome` 通道。若某场景失败，先查看 `test-results/issue*.png`，再于构建后执行 `node scripts/browser.mjs keyboard` 单独复现。同样可传 `local`、`multi` 或 `four`。

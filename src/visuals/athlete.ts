@@ -2,19 +2,14 @@ import * as T from 'three'
 import { bake, box, curve, cyl, egg, group, loft, mesh, paint, panel, PI, ring, rod, shadow, TAU, V, Y, Z, type Point } from './art'
 import { clamp, type Player, type Vec, sideOf } from '../game/model'
 import { airTime, diveTime, jumpHeight } from '../game/technique'
+import { originals, sameOutfit, type Outfit, type Style } from '../game/outfit'
+import { css, palette, racketColors, type Palette } from './palette'
 
 const cotton=0xfffefa, ink=0x112141, sole=0x162644
-export const kits = [
-  {main:0x1466f9,deep:0x12358f,trim:0x53f2ff,ink:0x0a2254,skin:0xffbe8e, hair:0x19213e,lite:0x283254,shade:0x101831,iris:'#23577c',number:'07'},
-  {main:0xff4935,deep:0xc62247,trim:0xffce34,ink:0x4b1940,skin:0xffc395, hair:0x602738,lite:0x8c3a36,shade:0x3b192c,iris:'#a34317',number:'11'},
-  {main:0x06b6dc,deep:0x006398,trim:0xd4fe44,ink:0x123767,skin:0xe49868, hair:0x293049,lite:0x3b4168,shade:0x141935,iris:'#255078',number:'19'},
-  {main:0xff7a21,deep:0xc83832,trim:0xffec7a,ink:0x4b2334,skin:0xf5b183, hair:0xa14823,lite:0xde7130,shade:0x762e1f,iris:'#7f3f1e',number:'23'}
-]
-type Palette = typeof kits[0]
 
 function face(k: Palette, girl:boolean, closed:boolean) {
   const mat = paint(1024,512,c=>{
-    c.fillStyle = '#'+k.skin.toString(16); c.fillRect(0,0,1024,512)
+    c.fillStyle = css(k.skin); c.fillRect(0,0,1024,512)
     const oval=(x:number,y:number,a:number,b:number,color:string|CanvasGradient)=>{
       c.fillStyle=color; c.beginPath()
       if (c.ellipse) c.ellipse(x,y,a,b,0,0,TAU)
@@ -47,7 +42,7 @@ function face(k: Palette, girl:boolean, closed:boolean) {
       } else {
         c.strokeStyle='#1a1324';c.lineWidth=8;c.lineCap='round';c.beginPath();c.moveTo(41,297);c.quadraticCurveTo(60,275,81,297);c.stroke()
       }
-      c.translate(0,15); c.fillStyle='#'+k.shade.toString(16); c.beginPath()
+      c.translate(0,15); c.fillStyle=css(k.shade); c.beginPath()
       if (!girl) {
         c.moveTo(31,218);c.quadraticCurveTo(68,192,90,206);c.quadraticCurveTo(75,204,32,228)
       } else {
@@ -85,8 +80,43 @@ function lock(parent:T.Object3D, color:number, points:Point[], widths:number[], 
   return mesh(parent,geo,color)
 }
 
-function makeHead(head:T.Group, i:number, girl:boolean) {
-  const k=kits[i], open=face(k,girl,false), shut=face(k,girl,true)
+function ornament(head:T.Group,k:Palette,skin:Style){
+  if(skin===1){
+    const sprout=group(head,-.04,.46,.05)
+    rod(sprout,0x338f42,[0,0,0],[.01,.153,0],.018,.012)
+    for(const d of [-1,1]){
+      const leaf=egg(sprout,d===1?k.trim:0x50db50,d*.105,.16,.01,.144,.063,.041)
+      leaf.rotation.z=d*.47
+      rod(sprout,0xf3ff96,[0,.118,.036],[.158*d,.19,.033],.008,.002)
+    }
+  }else if(skin===2){
+    const flowers=group(head,.337,.202,.266)
+    flowers.rotation.y=.65
+    for(const [x,y,r] of [[0,0,.12],[-.105,.078,.07]]){
+      for(let j=0;j<5;j++){
+        const t=j*TAU/5
+        egg(flowers,j%2?0xffbada:k.trim,x+Math.sin(t)*r*.56,y+Math.cos(t)*r*.56,.03,r*.35,r*.55,.025,true).rotation.z=-t
+      }
+      egg(flowers,0xffde44,x,y,.059,.032,.032,.023,true)
+    }
+  }else if(skin===3){
+    const crown=group(head,.072,.484,.102)
+    crown.rotation.set(.18,0,-.16)
+    cyl(crown,0xe78a12,0,.033,0,.184,.154,.089,24)
+    cyl(crown,k.trim,0,.015,0,.185,.18,.038,24)
+    for(let j=0;j<8;j++){
+      const point=group(crown)
+      point.rotation.y=j*TAU/8
+      const h=j%2?.122:.172
+      rod(point,k.trim,[0,.071,.114],[0,.071+h,.211],.084,.009,5)
+      egg(point,0xffea73,0,.071+h,.211,.022,.022,.022,true)
+      egg(point,j%2?0xff376b:0x43eaff,0,.072,.191,.024,.032,.014,true)
+    }
+  }
+}
+function makeHead(head:T.Group, k:Palette, o:Outfit) {
+  const {girl}=k, i=o.character
+  const open=face(k,girl,false), shut=face(k,girl,true)
   const skin = loft(head,open,[
     [-.345,.006,.006,0,.036],[-.334,.113,.115,0,.04],[-.30,.213,.211,0,.038],
     [-.245,.292,.276,0,.024],[-.17,.347,.318,0,.01],[-.084,.377,.347],
@@ -96,14 +126,14 @@ function makeHead(head:T.Group, i:number, girl:boolean) {
   egg(head,k.skin,0,-.141,.346,.023,.018,.019)
   for(const s of [-1,1]) {
     egg(head,k.skin,s*.372,-.074,-.018,.067,.086,.055)
-    egg(head,0xeb8568,s*.386,-.073,.022,.032,.048,.02,true)
+    egg(head,o.tone===3?0x6c3330:0xeb8568,s*.386,-.073,.022,.032,.048,.02,true)
     if(girl) egg(head,0xffdf73,s*.392,-.137,.037,.019,.019,.019,true)
   }
-  egg(head,k.shade,0,.065,-.125,.418,.405,.352)
+  egg(head,k.shade,0,.065,-.11,.414,.403,.31)
   egg(head,k.hair,0,.19,-.022,.425,.309,.394)
   // Knitted sweatband and piping, with a small slanted insignia.
   const band = group(head,0,.145,0);band.rotation.z=girl?.035:-.035
-  const main = i===3 || i===2 ? k.main : cotton
+  const main = o.skin ? k.trim : i===3 || i===2 ? k.main : cotton
   loft(band,main,[[-.058,.398,.366],[-.048,.406,.374],[.029,.401,.370],[.058,.391,.356]])
   loft(band,i>1?cotton:k.main,[[-.045,.407,.375],[-.034,.407,.376]])
   for (let j=0;j<2;j++) box(band,i>1?cotton:k.main,(j-.5)*.029,-.004,.375,.016,j?.031:.043,.007).rotation.z=-.43
@@ -114,18 +144,25 @@ function makeHead(head:T.Group, i:number, girl:boolean) {
     lock(side,k.shade,[[d*.03,.20,-.12],[d*.09,.055,-.04],[d*.063,-.051,-.024]],[.06,.078,0])
   }
   if (girl) {
-    egg(pony,k.trim,0,.008,-.029,.158,.149,.123)
-    lock(pony,k.hair,[[0,.02,-.073],[.045,.103,-.177],[.11,.047,-.328],[.126,-.184,-.456],[.183,-.415,-.476],[.296,-.49,-.416]],[.082,.173,.183,.144,.083,.001],.93,V(1,0,0))
-    lock(pony,k.lite,[[.034,.057,-.11],[.072,.212,-.21],[.132,.122,-.39],[.2,-.14,-.502]],[.018,.065,.07,.001],.87,V(1,0,0))
-    lock(pony,k.shade,[[-.01,-.005,-.15],[-.036,-.01,-.263],[.003,-.175,-.385],[.02,-.325,-.36]],[.036,.119,.071,.001],.9,V(1,0,0))
+    if(i===1){
+      egg(pony,k.trim,0,.008,-.029,.158,.149,.123)
+      lock(pony,k.hair,[[0,.02,-.073],[.045,.103,-.177],[.11,.047,-.328],[.126,-.184,-.456],[.183,-.415,-.476],[.296,-.49,-.416]],[.082,.173,.183,.144,.083,.001],.93,V(1,0,0))
+      lock(pony,k.lite,[[.034,.057,-.11],[.072,.212,-.21],[.132,.122,-.39],[.2,-.14,-.502]],[.018,.065,.07,.001],.87,V(1,0,0))
+      lock(pony,k.shade,[[-.01,-.005,-.15],[-.036,-.01,-.263],[.003,-.175,-.385],[.02,-.325,-.36]],[.036,.119,.071,.001],.9,V(1,0,0))
+    }
     lock(head,k.hair,[[.188,.326,.172],[.023,.343,.271],[-.194,.25,.302],[-.319,.10,.24],[-.338,-.04,.236]],[.062,.142,.116,.063,0],.70)
     lock(head,k.lite,[[.123,.346,.211],[.011,.347,.368],[-.154,.27,.385],[-.322,.175,.288]],[.004,.032,.027,.001],.56)
     lock(head,k.hair,[[.006,.404,.134],[.205,.323,.248],[.325,.19,.235],[.39,.049,.125]],[.046,.125,.09,0])
     lock(head,k.lite,[[.111,.365,.25],[.265,.302,.304],[.347,.15,.249]],[.01,.044,.001])
     lock(head,k.hair,[[.068,.32,.304],[-.052,.235,.359],[-.194,.125,.348]],[.085,.056,.002])
     if(i===2){
-      egg(head,k.hair,-.285,.34,-.159,.18,.16,.167)
-      egg(head,k.hair,.285,.34,-.159,.18,.16,.167)
+      for(const d of [-1,1]){
+        const bun=group(head,.33*d,.366,-.11)
+        bun.rotation.z=-.52*d
+        cyl(bun,k.trim,0,0,0,.142,.145,.071)
+        egg(bun,k.hair,0,.119,0,.175,.159,.168)
+        egg(bun,k.lite,0,.18,.128,.081,.032,.032).rotation.z=.36*d
+      }
     }
   } else {
     const tie=group(head,-.176,-.049,-.379)
@@ -133,7 +170,11 @@ function makeHead(head:T.Group, i:number, girl:boolean) {
     egg(tie,main,0,0,0,.071,.053,.055)
     lock(tie,main,[[0,0,0],[.006,-.067,-.05],[-.082,-.213,-.083]],[.017,.043,.026],.19)
     lock(tie,main,[[.007,0,0],[-.08,-.016,-.06],[-.191,.049,-.067]],[.008,.043,.017],.24)
-    const hd = group(head); if(i===3) hd.rotation.y=.21
+    const hd = group(head)
+    if(i===3){
+      hd.rotation.y=.21
+      lock(hd,0xffdb78,[[.037,.52,.11],[.16,.60,.07],[.26,.657,-.07]],[.065,.048,.002])
+    }
     lock(hd,k.hair,[[-.327,.204,.065],[-.215,.345,.17],[.045,.376,.217],[.302,.441,.113],[.407,.55,.009]],[.115,.18,.186,.105,.001],.95)
     lock(hd,k.hair,[[-.371,.231,.052],[-.34,.421,.096],[-.17,.504,.095],[-.079,.61,.001]],[.072,.117,.094,.001])
     lock(hd,k.lite,[[-.345,.272,.205],[-.186,.395,.323],[.067,.426,.38],[.27,.478,.255],[.371,.548,.115]],[0,.038,.042,.025,0],.56)
@@ -146,12 +187,15 @@ function makeHead(head:T.Group, i:number, girl:boolean) {
     lock(hd,k.hair,[[-.291,.23,.04],[-.422,.135,.022],[-.489,.143,-.081]],[.094,.067,.001])
     for(let n=-2;n<3;n++) {
       const x=n*.121
-      lock(hd,n%2?k.hair:k.shade,[[x,.346,-.201],[x*1.2,.154,-.337+x*x],[x*1.34,-.004,-.38+x*x],[x*1.2-.04,-.145,-.361+x*x]],[.088,.116,.108,0])
+      lock(hd,k.hair,[[x,.323,-.231],[x*1.2,.16,-.354+x*x],[x*1.33,.01,-.377+x*x],[x*1.22-.05,-.17-(n%2?.015:0),-.344+x*x]],[.076,.121,.09,0],.53)
     }
   }
+  ornament(head,k,o.skin)
   bake(pony)
   bake(head)
-  return {pony, blink:(yes:boolean)=>{skin.material=yes?shut:open}}
+  return {pony, blink:(yes:boolean)=>{skin.material=yes?shut:open},
+    // The closed eyes are normally detached from the scene graph.
+    disposeSpare:()=>{const m=skin.material===open?shut:open;m.map!.dispose();m.dispose()}}
 }
 
 function crest(p:T.Object3D, k:Palette, back:boolean) {
@@ -160,16 +204,37 @@ function crest(p:T.Object3D, k:Palette, back:boolean) {
     c.font='italic 900 160px Arial';c.fillText(k.number,128,188)
     if(back){
       c.font='bold 32px Arial';c.fillText('R U S H',128,58)
-      c.fillStyle='#'+k.trim.toString(16);c.fillRect(64,208,128,9)
+      c.fillStyle=css(k.trim);c.fillRect(64,208,128,9)
     }
   },true)
   const m=panel(p,label,0,.289,back?-.158:.157,back?.28:.19,back?.28:.19)
   if(back) m.rotation.y=PI
 }
-function torso(p:T.Object3D,k:Palette,girl:boolean) {
-  loft(p,k.main,[[0,.219,.151],[.045,.22,.154],[.19,.187,.14],[.33,.209,.152],[.414,.24,.144],[.476,.18,.127],[.493,.112,.104]])
+function torso(p:T.Object3D,k:Palette,jersey:Style) {
+  const {girl}=k
+  loft(p,jersey===3?k.deep:k.main,[[0,.219,.151],[.045,.22,.154],[.19,.187,.14],[.33,.209,.152],[.414,.24,.144],[.476,.18,.127],[.493,.112,.104]])
   loft(p,k.deep,[[-.006,.218,.157],[.036,.226,.158],[.077,.217,.157]])
   loft(p,k.trim,[[.063,.218,.158],[.076,.218,.158]])
+  if(jersey===1){
+    // A lightning sash wraps both sides of the waist.
+    for(const d of [-1,1]){
+      curve(p,k.ink,[[-.19,.235,d*.057],[-.111,.177,d*.122],[-.022,.144,d*.143],[.123,.097,d*.124],[.181,.071,d*.091]],.036)
+      curve(p,k.trim,[[-.19,.24,d*.067],[-.108,.19,d*.147],[-.021,.159,d*.171],[.123,.114,d*.145],[.181,.081,d*.121]],.014)
+      rod(p,cotton,[.003,.193,d*.168],[-.034,.145,d*.178],.019,.012)
+    }
+  }else if(jersey===2){
+    loft(p,cotton,[[.082,.218,.157],[.139,.204,.154]])
+    loft(p,k.trim,[[.151,.202,.152],[.167,.196,.148]])
+    loft(p,k.deep,[[.17,.195,.148],[.186,.194,.146]])
+    loft(p,cotton,[[.39,.242,.15],[.424,.233,.146],[.466,.195,.135]])
+  }else if(jersey===3){
+    for(const side of [-1,1])for(const d of [-1,1]){
+      for(let j=0;j<3;j++){
+        const y=.106+j*.048
+        curve(p,j===1?k.trim:k.main,[[0,y,side*.152],[d*.10,y+.049,side*.127],[d*.189,y+.142,side*.065]],j===1?.013:.023)
+      }
+    }
+  }
   cyl(p,k.skin,0,.50,0,.093,.103,.223)
   loft(p,k.deep,[[.454,.148,.13],[.495,.121,.115],[.507,.105,.099]])
   loft(p,cotton,[[.472,.144,.131],[.489,.128,.121]])
@@ -179,14 +244,14 @@ function torso(p:T.Object3D,k:Palette,girl:boolean) {
     curve(p,k.deep,[[d*.184,.392,.07],[d*.177,.26,.078],[d*.164,.155,.088],[d*.196,.019,.063]],.031)
     curve(p,k.trim,[[d*.206,.392,.053],[d*.195,.295,.049],[d*.182,.165,.066],[d*.214,.055,.049]],.011)
     curve(p,cotton,[[d*.096,.489,.049],[d*.172,.475,.042],[d*.221,.447,.04]],.013)
-    for (let j=0;j<3;j++) {
+    if(!jersey)for (let j=0;j<3;j++) {
       const stripe=box(p,j===0?k.trim:cotton,d*(.10+j*.014),.124+j*.033,.127-j*.006,.067,.009,.01)
       stripe.rotation.z=d*.5;stripe.rotation.y=d*.39
     }
   }
   crest(p,k,true);crest(p,k,false)
   if(girl) {
-    loft(p,k.ink,[[-.163,.288,.213],[-.066,.253,.193],[.013,.209,.164]])
+    loft(p,jersey===2?cotton:k.ink,[[-.163,.288,.213],[-.066,.253,.193],[.013,.209,.164]])
     loft(p,k.trim,[[-.159,.291,.216],[-.143,.285,.214]])
     loft(p,cotton,[[-.138,.283,.213],[-.131,.28,.213]])
   } else {
@@ -196,28 +261,48 @@ function torso(p:T.Object3D,k:Palette,girl:boolean) {
   bake(p)
 }
 
-export function racket(p:T.Object3D,k:Palette) {
+function racket(p:T.Object3D,at:number,o:Outfit) {
+  const k=racketColors(at,o)
   cyl(p,ink,0,.005,0,.023,.027,.222,14)
   cyl(p,k.trim,0,-.103,0,.027,.03,.025,16)
   cyl(p,k.main,0,.108,0,.024,.028,.037)
   for(let i=0;i<8;i++) cyl(p,0x394966,0,-.08+i*.023,0,.027-i*.0004,.027-i*.0004,.004,12)
-  cyl(p,0xc5d5ea,0,.294,0,.010,.012,.355,10)
+  cyl(p,o.racket?k.main:0xc5d5ea,0,.294,0,.011,.013,.355,10)
+  if(o.racket){
+    cyl(p,k.trim,0,.165,0,.014,.014,.072,10)
+    cyl(p,k.trim,0,.35,0,.014,.014,.037,10)
+  }
   cyl(p,ink,0,.406,0,.012,.012,.082)
-  const rim=ring(p,k.ink,0,.7,0,.221,.019,56);rim.scale.y=1.18
-  const stripe=ring(p,k.trim,0,.7,0,.223,.010,56);stripe.scale.y=1.184;stripe.position.z=.015
-  const stripeB=ring(p,k.trim,0,.7,0,.223,.010,56);stripeB.scale.y=1.184;stripeB.position.z=-.015
+  const rim=ring(p,k.ink,0,.7,0,.221,o.racket?.024:.019,56);rim.scale.y=1.18
+  const stripe=ring(p,k.trim,0,.7,0,.223,o.racket?.015:.010,56);stripe.scale.y=1.184;stripe.position.z=.015
+  const stripeB=ring(p,k.trim,0,.7,0,.223,o.racket?.015:.010,56);stripeB.scale.y=1.184;stripeB.position.z=-.015
   for (const d of [-1,1]) {
     rod(p,k.ink,[0,.411,0],[d*.068,.456,0],.012,.016)
     for(let j=0;j<2;j++){
-      const arc=mesh(p,new T.TorusGeometry(.222,.0196,8,15,.63),j?k.main:cotton,0,.7,0)
+      const arc=mesh(p,new T.TorusGeometry(.222,o.racket?.026:.0196,8,15,.63),j?k.main:o.racket===3?k.ink:cotton,0,.7,0)
       arc.rotation.z=(d>0?-.29:PI-.29)+(j===0?.35:-.28)
       const anchor = group(p,0,.70,0);anchor.scale.y=1.18;anchor.add(arc);arc.position.y=0
     }
   }
   for(let j=-7;j<=7;j++){
     const u=j/8,a=Math.sqrt(1-u*u)
-    rod(p,0xe4fbff,[u*.215,.70-.25*a,0],[u*.215,.70+.25*a,0],.0018,.0018,4)
-    rod(p,0xe4fbff,[-a*.216,.70+u*.25,0],[a*.216,.70+u*.25,0],.0018,.0018,4)
+    rod(p,k.strings,[u*.215,.70-.25*a,0],[u*.215,.70+.25*a,0],.0018,.0018,4)
+    rod(p,k.strings,[-a*.216,.70+u*.25,0],[a*.216,.70+u*.25,0],.0018,.0018,4)
+  }
+  // A small stencil on the string bed. The head shape and reach are unchanged.
+  if(o.racket){
+    const mark=o.racket===2?0xe91d93:o.racket===3?k.ink:0x00ae77
+    for(const d of [-1,1]){
+      if(o.racket===1)rod(p,mark,[d*.041-.076,.629,0],[d*.041+.076,.771,0],.018,.013,6)
+      else if(o.racket===2){
+        if(d===1)loft(p,mark,[[.621,.003,.002],[.668,.049,.008],[.717,.092,.01]],16)
+        egg(p,mark,d*.041,.733,0,.059,.055,.009,true)
+      }else{
+        rod(p,mark,[0,.592,0],[d*.083,.70,0],.017,.021,6)
+        rod(p,mark,[0,.808,0],[d*.083,.70,0],.017,.021,6)
+        rod(p,k.trim,[0,.64,0],[0,.76,0],.02,.02,6)
+      }
+    }
   }
   bake(p)
 }
@@ -247,10 +332,11 @@ function segment(parent:T.Group,color:number,r1:number,r2:number,length:number) 
     g.quaternion.setFromUnitVectors(Y,delta.normalize())
   }}
 }
-function makeSide(p:T.Group,k:Palette,dir:number,girl:boolean) {
+function makeSide(p:T.Group,k:Palette,dir:number,jersey:Style) {
+  const {girl}=k
   const thigh=segment(p,k.skin,.094,.071,.264), calf=segment(p,k.skin,.074,.054,.308)
   const sneaker=group(p);shoe(sneaker,k)
-  cyl(thigh.g,k.ink,0,girl?.033:.062,0,girl?.099:.121,.117,girl?.121:.215)
+  cyl(thigh.g,jersey===2?cotton:k.ink,0,girl?.033:.062,0,girl?.099:.121,.117,girl?.121:.215)
   if(!girl){
     cyl(thigh.g,k.main,0,.163,0,.122,.122,.036)
     cyl(thigh.g,k.trim,0,.141,0,.123,.123,.013)
@@ -260,39 +346,78 @@ function makeSide(p:T.Group,k:Palette,dir:number,girl:boolean) {
   cyl(calf.g,k.deep,0,.161,0,.071,.072,.021)
   cyl(calf.g,k.main,0,.187,0,.07,.071,.01)
   const upper=segment(p,k.skin,.076,.062,.237),lower=segment(p,k.skin,.064,.048,.23)
-  egg(upper.g,k.main,0,.029,0,.106,.104,.104)
-  cyl(upper.g,k.main,0,.074,0,.094,.105,.146)
-  cyl(upper.g,k.deep,0,.145,0,.095,.096,.032)
-  cyl(upper.g,k.trim,0,.158,0,.095,.096,.013)
+  const sleeve=jersey===1?.057:jersey===3?.21:.145
+  egg(upper.g,k.main,0,.021,0,.106,.10,.104)
+  cyl(upper.g,k.main,0,sleeve/2,0,.094,.105,sleeve)
+  cyl(upper.g,k.deep,0,sleeve,0,.095,.096,.032)
+  cyl(upper.g,k.trim,0,sleeve+.013,0,.095,.096,.013)
+  if(jersey===3)cyl(lower.g,k.ink,0,.101,0,.062,.068,.213)
   cyl(lower.g,k.main,0,.174,0,.062,.065,.091)
-  cyl(lower.g,cotton,0,.166,0,.065,.065,.05)
+  cyl(lower.g,jersey?k.trim:cotton,0,.166,0,.065,.065,.05)
   egg(lower.g,k.skin,0,.259,0,.069,.081,.076)
   egg(lower.g,k.skin,-dir*.043,.244,.03,.037,.05,.047,true)
   for(const b of [thigh,calf,upper,lower]) bake(b.g)
   return {dir,thigh,calf,sneaker,upper,lower}
 }
+// Only call on a finished, baked part. Its geometry and painted maps are
+// private, while the vertex-colour material and floor shadow are shared.
+function discard(part:T.Group){
+  part.removeFromParent()
+  part.traverse(obj=>{
+    if(!(obj instanceof T.Mesh))return
+    obj.geometry.dispose()
+    if(obj.material.map){obj.material.map.dispose();obj.material.dispose()}
+  })
+}
+
 export class Athlete {
   root:T.Group
-  torso:T.Group
-  head:T.Group
-  bat:T.Group
-  shade:T.Mesh
-  face: ReturnType<typeof makeHead>
-  limbs: ReturnType<typeof makeSide>[]
-  girl:boolean
+  private body!:T.Group
+  private torso!:T.Group
+  private head!:T.Group
+  private bat!:T.Group
+  private shade:T.Mesh
+  private face!: ReturnType<typeof makeHead>
+  private limbs!: ReturnType<typeof makeSide>[]
+  private worn?:Outfit
   private gait=0
   private motion=0
   private swing=0
-  constructor(parent:T.Object3D, readonly i:number) {
-    const k=kits[i], girl=this.girl=i===1||i===2
+  constructor(parent:T.Object3D, readonly i:number, initial=originals[i]) {
     this.root=group(parent)
     this.shade=shadow(this.root,0,0,1.25,.81)
-    this.torso=group(this.root);torso(this.torso,k,girl)
-    this.head=group(this.torso,0,.826,.012)
-    this.face=makeHead(this.head,i,girl)
-    this.bat=group(this.root);racket(this.bat,k)
-    this.limbs=[-1,1].map(d=>makeSide(this.root,k,d,girl))
-    if(girl) this.root.scale.setScalar(.97)
+    this.wear(initial)
+  }
+
+  get labelHeight(){
+    const skin=this.worn?.skin
+    return skin===1||skin===3?2.4:2.25
+  }
+  wearing(next:Outfit){return this.worn&&sameOutfit(next,this.worn)}
+  wear(next:Outfit){
+    const prev=this.worn
+    const k=palette(this.i,next)
+    const headChanged=!prev||next.character!==prev.character||next.tone!==prev.tone||next.skin!==prev.skin
+    if(headChanged||next.jersey!==prev?.jersey){
+      // Keep the eyes and hair alive on a jersey-only edit.
+      if(prev){this.head.removeFromParent();discard(this.body)}
+      this.body=group(this.root)
+      this.torso=group(this.body)
+      torso(this.torso,k,next.jersey)
+      this.limbs=[-1,1].map(d=>makeSide(this.body,k,d,next.jersey))
+      this.root.scale.setScalar(k.girl?.97:1)
+    }
+    if(headChanged){
+      if(prev){this.face.disposeSpare();discard(this.head)}
+      this.head=group(this.torso,0,.826,.012)
+      this.face=makeHead(this.head,k,next)
+    }else if(next.jersey!==prev?.jersey)this.torso.add(this.head)
+    if(next.racket!==prev?.racket){
+      if(prev)discard(this.bat)
+      this.bat=group(this.root)
+      racket(this.bat,this.i,next)
+    }
+    this.worn=next
   }
 
   pose(t:number,dt:number,pose:'home'|'team'|'serve'|'play'|'win'|'lose'|'ready',p?:Player,ball?:Vec,phase=0) {

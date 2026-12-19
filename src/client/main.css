@@ -420,3 +420,51 @@ h3{font-size:1rem}
 @media(max-width:1050px){.control-hints{gap:.68rem}.control-hints>.p-two{font-size:.74rem}}
 @media(max-width:950px){.control-hints:has(.p-two)>span:nth-child(n+3):nth-child(-n+6){display:none}}
 @media(max-height:630px){.score,.rally-info,.play-tools,.control-hints{zoom:.86}}
+
+/* Wardrobe. The live WebGL player occupies the left side of the court. */
+canvas.avatar{padding:0}
+.outfit-link{gap:.48rem;color:white;font-weight:700;border:1px solid #badcff66;background:#09294bcf;height:2.74rem;padding:0 .94rem;border-radius:2rem}
+.outfit-link svg,.locker-link svg{color:var(--lime)}
+.locker-link{margin-left:auto;color:white;border:1px solid #71a3da66;padding:.21rem .65rem;border-radius:1rem;background:#18395f}
+.closet{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:flex-end;padding-right:4vw;
+  background:linear-gradient(90deg,transparent 33%,#041a3a70 71%,#031935a6),linear-gradient(0deg,#021633b5,transparent 29%,transparent 82%,#061e4840)}
+.turn-area{position:absolute;left:0;top:0;width:46vw;height:83%;touch-action:none;cursor:grab}
+.turn-area:active{cursor:grabbing}
+.wear-tools{position:absolute;left:23.5%;bottom:4.8%;transform:translateX(-50%);display:flex;gap:.65rem}
+.wear-tools>div{display:flex;align-items:center;padding:.32rem;border-radius:1.5rem;background:#061d3cdb;border:1px solid #abd3ff80;gap:.2rem}
+.wear-tools button{font-weight:700;font-size:.94rem;padding:0 .8rem;height:2.32rem;border-radius:1.4rem}
+.wear-tools .square{padding:0;width:2.3rem;background:none}
+.wear-tools [aria-pressed=true]{background:#1570cf;box-shadow:inset 0 0 0 1px #72dcff}
+.wear-tools [data-act=wear-orange][aria-pressed=true]{background:#c3471f;box-shadow:inset 0 0 0 1px #ff9967}
+.closet .closet-panel{width:min(48vw,44rem);padding:1.5rem 1.65rem;animation:none}
+.closet-panel .panel-title{margin-bottom:1.3rem}
+.wear-row{display:grid;grid-template-columns:3.3rem repeat(4,minmax(0,1fr));align-items:center;gap:.54rem;margin-top:.56rem;color:#c7dffa}
+.wear-row button{position:relative;border-radius:.88rem;border:1px solid #406086;gap:.5rem;background:#ffffff0d;
+  color:white;font-weight:700;min-height:4.88rem;font-size:1rem}
+.wear-row button:hover,.outfit-link:hover,.locker-link:hover{background-color:#23538b}
+.wear-row button[aria-pressed=true]{background:#16465a;color:var(--lime);border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime)}
+.wear-row button svg{display:none}
+.wear-row button[aria-pressed=true] svg{display:block;position:absolute;right:-2px;top:-3px;background:var(--lime);color:#092448;border-radius:50%;padding:2px;width:1.09rem;height:1.09rem}
+.wear-row canvas{width:min(3.16rem,3.66vw);height:auto}
+.wear-note{color:#b5d2ea;font-size:.91rem;margin:1.12rem 0;line-height:1.5}
+@media(max-width:1160px),(max-height:740px){
+  .closet .closet-panel{padding:1.18rem}
+  .wear-row{grid-template-columns:2.6rem repeat(4,minmax(0,1fr));gap:.4rem;margin-top:.47rem}
+  .wear-row button{min-height:clamp(3.2rem,8.45vh,4.6rem);gap:.27rem}
+  .wear-tools{gap:.37rem}
+  .wear-tools button{font-size:.89rem;padding:0 .56rem}
+  .wear-note{margin:.7rem 0}
+}
+@media(max-width:960px){
+  .closet{padding-right:2vw}
+  .closet .closet-panel{width:52vw;padding:1rem}
+  .wear-row button{font-size:.86rem;gap:.16rem}
+  .wear-tools button{font-size:.85rem;padding:0 .3rem}
+  .wear-tools .square{width:1.88rem}
+}
+@media(max-width:720px){
+  .wear-row button{flex-direction:column}
+  .wear-tools{flex-direction:column;bottom:1.4%}
+  .wear-tools>div{justify-content:center}
+  .wear-tools button{height:1.6rem}
+}

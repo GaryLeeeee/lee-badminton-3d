@@ -36,6 +36,7 @@ flowchart LR
 | 触屏操作与菜单 | [game.ts](../src/touch/game.ts) · [layout.ts](../src/touch/layout.ts) · [menus.ts](../src/touch/menus.ts) · [hud.ts](../src/touch/hud.ts) | 多指输入、安全区、阵容设置与对局按钮 |
 | 按键、菜单、比分 | [input.ts](../src/client/input.ts) · [ui.ts](../src/client/ui.ts) · [hud.ts](../src/client/hud.ts) | 玩家按键分配、房间界面、回合提示与计分板 |
 | 比赛规则、机器人 | [model.ts](../src/game/model.ts) · [sim.ts](../src/game/sim.ts) | 状态类型、双打轮转、接球分工、难度与计分 |
+| 球员装扮 | [选项与校验](../src/game/outfit.ts) · [触屏试穿](../src/touch/wardrobe.ts) · [电脑试穿](../src/client/wardrobe.ts) · [配色](../src/visuals/palette.ts) · [头像](../src/visuals/badges.ts) | 两端共用选项、队色和人物造型，按需替换 3D 部件 |
 | 训练场 | [训练规则](../src/game/training.ts) · [记录与进度](../src/game/training-center.ts) · [触屏界面](../src/touch/training.ts) · [键盘界面](../src/client/training.ts) | 喂球、落点评分、星级和本机存档 |
 | 球路与判罚 | [flight.ts](../src/game/flight.ts) | 按球种计算阻力与轨迹，判断触网、落点和发球区 |
 | 画面与音效 | [stage.ts](../src/visuals/stage.ts) · [athlete.ts](../src/visuals/athlete.ts) · [audio.ts](../src/client/audio.ts) | Three.js 渲染、球员动作、画质调整与 Web Audio 音效 |
@@ -51,6 +52,12 @@ flowchart LR
 - 触屏按下发送一次 `seq`，滑动与松开用同一序号修改 `aim` 和 `feint`。服务端校验方向、出手窗口、体力、收拍和触球位置。旧房间缺少 `techniques` 时继续使用点按输入。紧凑快照在旧球员数组尾部追加动作字段。
 - [训练场](../src/game/training.ts)复用 `Match` 的飞行、挥拍和判罚。每球按实际动作与落点评分，结束时写入本机 `feather-training-v1`，只存汇总、最佳成绩和星级。
 - [快照缓冲](../src/game/snapshot.ts)最多保留 4 帧，按服务端 tick 和到包抖动调整插值。接球前逐步消除延迟，显示时间不回退，不预测命中。跨击球、阶段变化、暂停或长时间断流直接跟随新状态。
+
+## 球员装扮
+
+- 试穿只修改草稿。保存后写入本机偏好 `outfit`，仅包含 `character`、`tone`、`jersey`、`racket`、`skin` 五个 0～3 的整数。保留已有编号以兼容旧存档。
+- `create`、`join`、`queue` 可携带 `outfit`。房间声明 `outfits: true` 时，开赛前可用 `dress` 更新本人的座位。服务端校验后通过 `welcome` 和 `room` 同步 `seats[].outfit`，不写入战绩、匹配积分或逐帧快照。
+- 换位和重连保留玩家装扮，座位决定队色和号码。缺少有效装扮时，本人使用本机设置，其他玩家与机器人使用座位默认造型。装扮不参与比赛模拟。
 
 ## 微信好友房
 
@@ -81,7 +88,7 @@ flowchart LR
 | --- | --- | --- |
 | 1. 连接 | 建立 WebSocket | `hello` 返回 `v`、`local` 和 `addresses`。只有本机客户端可建房。 |
 | 2. 建房或加入 | 房主发 `create`，访客发 `browse` 查询后用 `join` 加入 | `list` 返回房间列表。成功入房后，`welcome` 返回自己的 `id`、重连 `token` 和 `room`。 |
-| 3. 准备 | `move` 换位，房主用 `bot` 或 `fill` 补位，访客发 `ready` | `room` 广播阵容。座位全满、在线且访客均已准备后，房主发送 `start`。 |
+| 3. 准备 | `dress` 更换装扮，`move` 换位，房主用 `bot` 或 `fill` 补位，访客发 `ready` | `room` 广播阵容。座位全满、在线且访客均已准备后，房主发送 `start`。 |
 | 4. 对战 | `input` 携带当前 `round` 和输入状态 | `sync` 返回 `state` 与 `round`。每次新击球递增 `seq`，过期局次的输入会被忽略。 |
 | 5. 暂停或恢复 | 房主发 `pause` 或 `reset`，断线客户端用 `code` 和 `token` 发 `resume` | `reset` 让所有人回到房间。失败时读取 `notice.text`，离房时处理 `left`。 |
 
@@ -96,5 +103,7 @@ flowchart LR
 ## 电脑局域网的数据与网络范围
 
 房间和比分保存在服务进程内，服务退出后清空。浏览器在 `localStorage` 保存个人偏好，在 `sessionStorage` 保存重连信息。房主移交只会更换操作权限，服务仍在最初开房的电脑上运行。
+
+电脑端通过 UDP 广播发现局域网房间。同一台电脑的多个服务还可通过回环接口组播互相发现，TTL 为 0。列表按服务和房间码去重，只在入房后同步装扮。
 
 服务默认监听 `0.0.0.0`，按 [privateHost](../src/game/protocol.ts) 检查 IPv4 来源。房间信息可被局域网内其他玩家发现，HTTP 与 WebSocket 明文传输。请在可信局域网使用，避免将端口暴露到公网或分享含重连令牌的日志。

@@ -18,13 +18,15 @@ try{
       }
     })
     players.push(p)
-    p.send({type:'queue',mode:'quick',doubles:true,compact:1})
+    p.send({type:'queue',mode:'quick',doubles:true,compact:1,
+      outfit:{character:i%4,tone:i%4,jersey:3,racket:2,skin:1}})
   }
   await Promise.all(players.map(p=>p.wait('queue',m=>!!m.queue.offer)))
   for(const p of players)p.send({type:'confirmMatch',offer:p.latest.queue.queue.offer})
   await Promise.all(players.map(p=>p.wait('welcome')))
   for(const p of players){
-    const code=p.latest.welcome.room.code
+    const {code,seats}=p.latest.welcome.room
+    assert.ok(seats.every(s=>s.outfit?.jersey===3))
     if(!rooms.has(code))rooms.set(code,[])
     rooms.get(code).push(p)
   }

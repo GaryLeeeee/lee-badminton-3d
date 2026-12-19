@@ -1,3 +1,5 @@
+import { originals } from '../game/outfit'
+import { badge as drawBadge } from '../visuals/badges'
 import { skills, teamOf, venues } from '../game/model'
 import { canStart, STAND_IN_MS, type Room } from '../game/protocol'
 import { clientVersion } from './announcements'
@@ -120,6 +122,12 @@ export function lobby(p:Paint) {
     p.rect(xx+14,y+80,4,16,2,color)
     p.text(side?'橙队':'蓝队',xx+26,y+88,16,color,'left')
     p.text(side===g.team?'我方':'对方',xx+253,y+88,13,color,'right')
+    if(side===g.team&&room.outfits){
+      p.target('wardrobe',xx+83,y+66,104,40)
+      p.rect(xx+88,y+72,94,30,14,g.isDown('wardrobe')?'#23628c':'#0a2546','#649ac6')
+      p.icon('shirt',xx+114,y+87,18,lime)
+      p.text('装扮',xx+146,y+88,14)
+    }
     seats.forEach((seat,i)=>{
       if (teamOf(i)!==side) return
       const top=y+108+(i>1?62:0), h=rules.doubles?54:116
@@ -130,10 +138,15 @@ export function lobby(p:Paint) {
       if (editable || rename) p.target(rename?'nickname':action,xx+12,top,246,h)
       p.rect(xx+12,top,246,h,11,g.isDown(rename?'nickname':action)?'#235884':'rgba(3,18,41,.50)',mine?lime:'rgba(209,231,255,.24)')
       const center=top+h/2
-      p.dot(xx+40,center,17,mine?lime:'rgba(200,227,255,.15)')
-      if (mine) p.text('我',xx+40,center,15,ink)
-      else if (seat) p.icon(seat.bot?'settings':'single',xx+40,center,19,color)
-      else p.text('+',xx+40,center,21,ice)
+      p.dot(xx+40,center,20,side?'#975440':'#18599b',mine?lime:color)
+      if(seat){
+        const outfit=seat.outfit??(mine?g.prefs.outfit:originals[i])
+        drawBadge(p.c,'player',i,outfit,xx+40,center,41)
+        if(mine){
+          p.dot(xx+25,center+13,9,lime)
+          p.text('我',xx+25,center+14,11,ink)
+        }
+      }else p.text('+',xx+40,center,21,ice)
       const label=seat?.name||'等待球友'
       const badge=seat ? !seat.online?'断线':owner?'房主':seat.bot?skills[seat.bot]:seat.ready?'已准备':'待准备' : host?'加机器人':'换位'
       p.text(label,xx+65,center-(rename?9:0),16,mine?lime:seat?white:ice,'left',true,120)
@@ -152,7 +165,8 @@ export function lobby(p:Paint) {
     empty?g.canShare?'分享邀请卡片或六位房间码，点空位可添加机器人':'把房间码告诉好友，或点空位添加机器人':canStart(room)?'阵容已就绪，可以开赛':'等待球友准备，调整阵容后需要重新准备':
     ready?'已准备，等待房主开赛':'点空位或机器人换位，选好队伍后点准备'
   const notice=net.notice||(!room.invite?'好友房服务待更新，暂不支持邀请卡片和重连倒数':
-    !room.nicknames && g.prefs.nickname?'好友房服务待更新，本房间暂用球友编号':'')
+    !room.nicknames && g.prefs.nickname?'好友房服务待更新，本房间暂用球友编号':
+    !room.outfits?'房间服务待更新，个人装扮仅自己可见':g.temporaryOutfit?'本机存储不可用，装扮仅本次有效':'')
   p.text(notice||hint,x+304,y+265,14,notice?'#ffc398':ice)
   p.button('leave','离开房间',x+20,y+287,146,46,false,'back',15)
   if (host) {

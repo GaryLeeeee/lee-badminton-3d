@@ -1,3 +1,4 @@
+import { defaultOutfit, readOutfit, type Outfit } from '../game/outfit'
 import { asRules, makeBot, type Rules, type Seat, type Skill } from '../game/model'
 import { nickname } from '../game/nickname'
 import type { FrameRate, TouchHost } from './host'
@@ -6,6 +7,7 @@ export const preferenceKey = 'badminton.touch.v1'
 export type Preferences = {
   rules: Rules
   nickname: string
+  outfit: Outfit
   bots: Skill[]
   assist: boolean
   cues: boolean
@@ -27,6 +29,7 @@ export function readPreferences(host: Pick<TouchHost, 'read'>): Preferences {
   } catch { /* Storage is optional. */ }
   return {
     rules: asRules(data.rules),
+    outfit:readOutfit(data.outfit)??defaultOutfit,
     nickname:nickname(data.nickname)??'',
     bots: [0, 1, 2, 3].map(i => {
       const level = data.bots?.[i]
@@ -42,6 +45,6 @@ export function readPreferences(host: Pick<TouchHost, 'read'>): Preferences {
 }
 
 export function localPlayers(p: Preferences): Seat[] {
-  const player: Seat = {id: 'player', name: '我', bot: 0, ready: true, online: true}
+  const player: Seat = {id: 'player', name: '我', outfit:p.outfit, bot: 0, ready: true, online: true}
   return Array.from({length: p.rules.doubles ? 4 : 2}, (_, i) => i ? makeBot(i, p.bots[i]) : player)
 }

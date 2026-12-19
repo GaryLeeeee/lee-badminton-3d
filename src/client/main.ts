@@ -1,4 +1,6 @@
 import './main.css'
+import { Fitting, sameOutfit } from '../game/outfit'
+import { wardrobe, portraits, syncPicker, enableFitting } from './wardrobe'
 import { Stage } from '../visuals/stage'
 import { Match } from '../game/sim'
 import { Training } from '../game/training'
@@ -22,9 +24,10 @@ const gym=new TrainingCenter({
 const sound=new Sound(prefs.sound,prefs.realHits)
 const ui=get('ui'),popup=get('popup'),loading=get('loading'),canvas=get<HTMLCanvasElement>('court')
 type Page='home'|'lan'|'room'|'game'|'result'
-type Modal='setup'|'help'|'profile'|'pause'|'settings'|'confirm'|'copy'|'training'|'training-log'
+type Modal='wardrobe'|'setup'|'help'|'profile'|'pause'|'settings'|'confirm'|'copy'|'training'|'training-log'
 let stage:Stage
 let page:Page='home'
+let fitting:Fitting|undefined
 let dialogs:Modal[]=[]
 let question='',explanation='',after=''
 let session:Session|undefined,solo:Match|undefined,hud:HUD|undefined
@@ -113,6 +116,7 @@ function redrawPopup(){
   else if(net.resuming)text=view.waiting('正在重连','房间位置暂时保留，连接恢复后将自动回到比赛。')
   else if(session?.online&&room?.waiting.length&&page==='game')text=view.waiting('等待重连',room.waiting.join('、')+' 暂时离线，比赛已暂停。超时后将由机器人接替。')
   else if(session?.online && page==='game' && room?.paused && !isHost())text=view.waiting('房主已暂停','请等待房主继续比赛。')
+  else if(dialog==='wardrobe'&&fitting)text=wardrobe()
   else if(dialog==='training')text=practice.menu(gym)
   else if(dialog==='training-log')text=practice.log(gym)
   else if(dialog==='setup')text=view.setup(prefs)
@@ -122,7 +126,13 @@ function redrawPopup(){
   else if(dialog==='copy')text=view.copyPanel(copyLink)
   else if(dialog==='pause'&&session)text=view.paused(session,session.online&&!isHost(),solo instanceof Training)
   ui.inert=!!text;get('hud').inert=!!text
+  if(dialog!=='wardrobe')fitting=undefined
   popup.innerHTML=text
+  const me=net.room?.seats.findIndex(s=>s?.id===net.id)??0
+  portraits(ui,prefs.outfit,me,net.room?.seats)
+  portraits(popup,prefs.outfit,0)
+  ui.hidden=!!fitting
+  if(fitting&&get('turn-model'))enableFitting(popup,fitting)
 }
 function pause(){
   if(page!=='game'||!session||locked())return
@@ -154,10 +164,16 @@ function finish(){
 }
 function frame(now:number){
   requestAnimationFrame(frame)
-  if(page!=='game' && now-prev<(dialogs.length || page!=='home' ? 84 : 31))return
+  if(page!=='game' && now-prev<(!fitting&&(dialogs.length || page!=='home') ? 84 : 31))return
   if(page==='game' && locked() && (localPause || net.room?.paused || net.room?.waiting.length) && now-prev<68)return
   const elapsed=Math.min(Math.max(0,(now-prev)/1000),.14)
   prev=now
+  if(fitting){
+    stage.home(elapsed,currentRules(),{fitting,x:.235,y:.436,height:Math.min(.708,innerWidth*.414/innerHeight)})
+    return
+  }
+  const room=net.room
+  stage.lineup(prefs.outfit,session?.me??room?.seats.findIndex(s=>s?.id===net.id)??0,room?.seats)
   if(!session || (page!=='game'&&page!=='result')){
     stage.home(elapsed,currentRules());return
   }
@@ -200,6 +216,7 @@ function onNetwork(kind:string,detail?:string){
   if(r.status==='lobby'){
     if(session)shutdown()
     if(page!=='room'){dialogs=[];address=''}
+    if(fitting&&r.seats[fitting.at]?.id!==net.id)dialogs=[]
     const ready=r.seats.find(p=>p?.id===net.id)?.ready||false
     if(wasReady&&!ready&&!isHost()&&page==='room')toast('阵容或规则有变，请重新准备')
     wasReady=ready;page='room';redraw();return
@@ -249,7 +266,7 @@ function joinLan(value:string,selected=-1) {
   if(!parsed.code){net.browse(dest);return}
   if(Date.now()<busyUntil)return
   busyUntil=Date.now()+2200
-  net.request({type:'join',name:prefs.name,code:parsed.code},dest)
+  net.request({type:'join',name:prefs.name,code:parsed.code,outfit:prefs.outfit},dest)
 }
 function openLAN(prefill=''){
   invite=prefill;resetUI('lan');net.browse()
@@ -297,6 +314,23 @@ async function fullscreen(){
 function action(code:string){
   const [act,val]=code.split(':'),n=Number(val)
   switch(act){
+    case 'wardrobe':{
+      const room=net.room, at=room?.seats.findIndex(s=>s?.id===net.id)??0
+      if(page!=='home'&&!(page==='room'&&room?.outfits&&room.status==='lobby'&&net.online&&at>=0))return
+      fitting=new Fitting(room?.seats[at]?.outfit??prefs.outfit,at)
+      menu('wardrobe')
+      break
+    }
+    case 'wear-save':{
+      if(!fitting)return
+      const room=net.room, current=room?.seats[fitting.at]?.outfit
+      if(room&&(!net.online||room.status!=='lobby'||room.seats[fitting.at]?.id!==net.id))return
+      prefs.outfit=fitting.draft
+      if(!remember())toast('存储不可用，装扮仅本次有效')
+      if(room?.outfits&&(!current||!sameOutfit(current,prefs.outfit)))net.send({type:'dress',outfit:prefs.outfit})
+      dismiss()
+      break
+    }
     case 'home':home();break
     case 'mode':changeRules({doubles:n===1});break
     case 'venue':changeRules({venue:((currentRules().venue+n+3)%3) as 0|1|2});break
@@ -321,7 +355,7 @@ function action(code:string){
     case 'create':
       if(Date.now()<busyUntil)return
       readLanForm();busyUntil=Date.now()+2000
-      net.request({type:'create',name:prefs.name,rules:prefs.rules})
+      net.request({type:'create',name:prefs.name,rules:prefs.rules,outfit:prefs.outfit})
       break
     case 'ready':wasReady=false;net.send({type:'ready',ready:!net.room?.seats.find(p=>p?.id===net.id)?.ready});break
     case 'fill':net.send({type:'fill',level:2});break
@@ -357,7 +391,8 @@ function action(code:string){
     case 'full':void fullscreen();break
     case 'sound':toggleSound();break
     default:
-      if(act.startsWith('train-')){gym.select(act);redrawPopup()}
+      if(fitting&&act.startsWith('wear-')){fitting.select(act);syncPicker(popup,fitting)}
+      else if(act.startsWith('train-')){gym.select(act);redrawPopup()}
   }
 }
 function listeners(){
@@ -390,6 +425,10 @@ function listeners(){
       }
       return
     }
+    if(fitting&&(e.code==='ArrowLeft'||e.code==='ArrowRight')){
+      e.preventDefault()
+      fitting.turn(e.code==='ArrowLeft'?-.2:.2)
+    }
     if(dialogs.length)return
     if(page==='game'){
       if(locked())return
@@ -414,7 +453,7 @@ function listeners(){
 }
 function boot(){
   try{
-    stage=new Stage(canvas,prefs)
+    stage=new Stage(canvas,prefs,window,prefs.outfit)
     listeners()
     stage.home(.016,prefs.rules)
     const code=new URLSearchParams(location.hash.slice(1)).get('join')?.toUpperCase()

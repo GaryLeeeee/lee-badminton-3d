@@ -1,4 +1,4 @@
-import { codePattern, parseInvite, type Room, type Request, type ServerMessage } from '../game/protocol'
+import { codePattern, normalizeRoomOutfits, parseInvite, type Room, type Request, type ServerMessage } from '../game/protocol'
 import { SnapshotBuffer } from '../game/snapshot'
 import type { NetworkInfo } from './ui'
 import { offline } from './prefs'
@@ -115,6 +115,7 @@ export class Link {
     this.onEvent('error','无法连接，请核对局域网地址和房主的游戏窗口')
   }
   private handle(msg:ServerMessage) {
+    if(msg.type==='welcome'||msg.type==='room')normalizeRoomOutfits(msg.room)
     switch(msg.type) {
       case 'list':
         if(!Array.isArray(msg.rooms))return

@@ -29,10 +29,14 @@ try{
   host.send({type:'create',compact:1,name:'一号',rules:{doubles:false,target:5,venue:1}})
   await host.wait('welcome')
   const {code,invite}=host.latest.welcome.room
-  guest.send({type:'join',compact:1,name:'二号',code,invite})
+  const outfit={character:1,tone:2,jersey:3,racket:1,skin:0}
+  guest.send({type:'join',compact:1,name:'二号',code,invite,outfit})
   await guest.wait('welcome')
+  await host.wait('room',m=>m.room.seats[1]?.outfit?.jersey===3)
+  guest.send({type:'dress',outfit:{...outfit,skin:3}})
   guest.send({type:'ready',ready:true})
   await host.wait('room',v=>v.room.seats[1]?.ready)
+  assert.deepEqual(host.latest.room.room.seats[1].outfit,{...outfit,skin:3})
   host.send({type:'start'})
   await guest.wait('frame')
   const {id,token}=guest.latest.welcome
@@ -44,6 +48,7 @@ try{
   const restored=await connect(a,'guest')
   restored.send({type:'resume',token,code,compact:1})
   await restored.wait('welcome',m=>m.id===id&&m.room.countdown===3)
+  assert.deepEqual(restored.latest.welcome.room.seats[1].outfit,{...outfit,skin:3})
   await host.wait('room',m=>!m.room.countdown&&!m.room.waiting.length)
   host.send({type:'input',round:1,epoch:host.latest.room.room.epoch,input:{seq:1,hit:'auto'}})
   await restored.wait('frame')
@@ -56,7 +61,7 @@ try{
   for(let i=0;i<4;i++){
     const p=await connect(i%2?a:b,'q'+i)
     team.push(p)
-    p.send({type:'queue',mode:'quick',doubles:true,compact:1})
+    p.send({type:'queue',mode:'quick',doubles:true,compact:1,outfit:{...outfit,character:i}})
     await p.wait('queue')
   }
   await Promise.all(team.map(p=>p.wait('queue',m=>!!m.queue.offer)))
@@ -68,7 +73,7 @@ try{
   for(const p of team){
     assert.equal(p.latest.room.room.arena,'quick')
     assert.equal(p.latest.room.room.rules.target,11)
-    assert.equal(p.latest.room.room.seats.length,4)
+    assert.deepEqual(p.latest.room.room.seats.map(s=>s.outfit.character).sort(),[0,1,2,3])
     assert.ok(p.latest.frame)
   }
   team[1].send({type:'leave'})

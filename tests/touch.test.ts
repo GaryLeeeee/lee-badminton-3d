@@ -31,7 +31,7 @@ function advance(g:TouchGame,frames:number) {
 }
 
 test('launch shows just the latest announcement once, independently of preferences and other players',()=>{
-  for(const previous of [undefined, '0.1.0', '0.4.1', '0.5.0', '0.6.0', 'broken', {version:clientVersion}]) {
+  for(const previous of [undefined, '0.1.0', '0.4.1', '0.5.0', '0.6.0', '0.7.0', 'broken', {version:clientVersion}]) {
     const {host,saved}=fixture()
     saved.set(announcementKey,previous)
     saved.set(preferenceKey,{sound:false})

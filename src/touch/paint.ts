@@ -9,7 +9,7 @@ type Align = 'center' | 'left' | 'right'
 export type Icon = 'back' | 'next' | 'close' | 'sound' | 'muted' | 'play' | 'pause' | 'settings' | 'edit' |
   'help' | 'single' | 'double' | 'sun' | 'sunset' | 'moon' | 'home' | 'restart' | 'check' |
   'auto' | 'smash' | 'drop' | 'clear' | 'dash' | 'feather' | 'trophy' | 'megaphone' |
-  'target' | 'star' | 'lock' | 'chart'
+  'target' | 'star' | 'lock' | 'chart' | 'shirt'
 
 export class Paint {
   targets: Target[] = []
@@ -65,6 +65,9 @@ export class Paint {
     const arc = (x: number, y: number, r: number, start = 0, end = tau) =>
       this.dot(x, y, r, undefined, col, 2.1, start, end)
     switch (which) {
+      case 'shirt':
+        stroke([-4,-9,-10,-6,-8,-1,-6,-2,-6,9,6,9,6,-2,8,-1,10,-6,4,-9,0,-5,-4,-9],2.1)
+        stroke([-5,6,5,6],1.4);break
       case 'target':
         arc(0,0,9.2,.05,4.93);arc(0,0,5,.08,4.98)
         stroke([0,0,8.5,-8.5]);fill([4,-4,4,-8,8,-12,8,-8,12,-8,8,-4]);break

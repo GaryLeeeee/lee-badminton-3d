@@ -35,6 +35,22 @@ async function create(url=base,width=1440,height=900){
 async function local(){
  const {page,click,snap,press,check}=await create()
  await snap('game-home')
+ await click('wardrobe');await click('wear-character-2');await click('wear-tone-1')
+ await click('wear-jersey-3');await click('wear-racket-2');await click('wear-skin-3')
+ await click('wear-orange');await snap('game-outfit')
+ await press('ArrowLeft')
+ await page.mouse.move(215,370);await page.mouse.down();await page.mouse.move(528,370,{steps:4});await page.mouse.up()
+ await snap('game-outfit-back')
+ await click('wear-save')
+ const outfit=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('feather.rush.v1')).outfit)
+ const look={character:2,tone:1,jersey:3,racket:2,skin:3}
+ assert.deepEqual(await outfit(),look)
+ await page.reload();await page.waitForSelector('#loading.done',{state:'attached'})
+ await click('wardrobe')
+ await check('[data-act="wear-skin-3"][aria-pressed="true"]')
+ await check('[data-act="wear-blue"][aria-pressed="true"]')
+ await click('wear-reset');await press('Escape')
+ assert.deepEqual(await outfit(),look)
  await click('setup');await snap('game-setup')
  await click('mode:1');await click('target:0');await snap('game-setup2')
  await click('second:2');await snap('game-p2');await click('second:0')
@@ -88,8 +104,9 @@ async function training(){
  await snap('game-training-skill')
  await click('train-tab-target');await click('train-start');await check('.swing-tip')
  await snap('game-training-target',200)
- await check('.swing-tip.go')
- const tip=await page.locator('.swing-tip').textContent()
+ // Read the first live cue in the same frame so the keyboard gesture has the full window.
+ const cue=await page.waitForFunction(()=>document.querySelector('.swing-tip.go:not([hidden])')?.textContent)
+ const tip=await cue.jsonValue()
  const aim=tip.includes('A +')?'a':'d'
  await page.keyboard.down(aim);await press(tip.includes('高远')?'j':'k');await page.keyboard.up(aim)
  await check('.point')
@@ -113,6 +130,7 @@ async function training(){
 }
 async function multi(){
  const host=await create(base,1280,720)
+ await host.click('wardrobe');await host.click('wear-character-3');await host.click('wear-skin-1');await host.click('wear-save')
  await host.click('mode:1');await host.click('lan')
  await host.click('create');await host.check('.lineup')
  const code=await host.page.locator('.code b').textContent()
@@ -122,6 +140,11 @@ async function multi(){
  await guest.page.locator('#name').fill('小橘')
  await guest.snap('lan-invite')
  await guest.click('join');await guest.check('.lineup')
+ await guest.check('canvas[data-portrait="0"][aria-label="阿焰 · 暖杏 · 经典 · 原装 · 新芽"]')
+ await guest.click('wardrobe');await guest.click('wear-character-2');await guest.click('wear-racket-3')
+ await guest.click('wear-skin-2');await guest.click('wear-save')
+ const guestLook='canvas[data-portrait="1"][aria-label="小葵 · 暖杏 · 经典 · 黑金 · 樱花"]'
+ await host.check(guestLook)
  await host.click('fill')
  await guest.check('.slot-detail')
  await guest.click('ready');await host.check('[data-act="startNet"]:enabled')
@@ -136,6 +159,7 @@ async function multi(){
  await host.click('resume');await guest.page.locator('#popup .panel').waitFor({state:'hidden'});await guest.check('.play-tools')
  await host.press('Escape');await host.check('[data-act="backRoom"]');await host.click('backRoom');await host.click('resetNet')
  await guest.check('.lineup')
+ await guest.check(guestLook)
  assert.equal(await guest.page.locator('.slot.self b').textContent(),'小橘我')
  await guest.click('exitRoom');await guest.click('home');await guest.check('.home')
  await host.click('exitRoom');await host.check('.home')

@@ -9,6 +9,7 @@ import { FramePacer, MobileQuality } from './quality'
 import { Paint, ink, lime } from './paint'
 import { home, announcementPanel, settings, controls, tutorial, pauseMenu, confirmExit, results } from './menus'
 import { arena } from './arena'
+import { wardrobe, previewArea } from './wardrobe'
 import { records } from './records'
 import { playing } from './hud'
 import { trainingLog, trainingMenu, trainingResults } from './training'
@@ -88,6 +89,7 @@ class Overlay {
       else if (g.waiting) waiting(p)
       else switch (g.page) {
         case 'home': home(p); break
+        case 'wardrobe': wardrobe(p); break
         case 'training': trainingMenu(p); break
         case 'training-log': trainingLog(p); break
         case 'training-result': trainingResults(p); break
@@ -129,7 +131,7 @@ export function mountTouch(host: TouchHost) {
   let layout = new Layout(host.screen(),prefs)
   const viewport: Viewport = {
     innerWidth: layout.screen.width, innerHeight: layout.screen.height,
-    devicePixelRatio: layout.screen.pixelRatio, compact: true
+    devicePixelRatio: layout.screen.pixelRatio, compact: true, surface:()=>host.createCanvas(false)
   }
   game.launch(host.launch?.())
   const quality=new MobileQuality(prefs)
@@ -144,7 +146,7 @@ export function mountTouch(host: TouchHost) {
   }
   applyFrameRate()
   const video: VideoPrefs = {quality: quality.level, cues: prefs.cues, camera: prefs.camera, fx: quality.level!==0}
-  const stage = withTouchSurfaces(() => host.createCanvas(false), () => new Stage(display,video,viewport))
+  const stage = withTouchSurfaces(() => host.createCanvas(false), () => new Stage(display,video,viewport,prefs.outfit))
   const overlay = new Overlay(host.createCanvas(false))
   overlay.resize(layout,quality.level===0)
   const sound = new Sound(prefs.sound, prefs.realHits, () => host.audio())
@@ -207,15 +209,17 @@ export function mountTouch(host: TouchHost) {
     if(playing&&!nativeRate&&!pacer.due(now,prefs.frameRate))return
     // The open-data domain draws asynchronously and cannot notify the game.
     const showingBoard=game.page==='records'&&game.book.social.canvas&&game.book.social.state==='showing'
-    const moving = game.page === 'home' || playing || showingBoard&&now-last>=120
+    const showcase=game.page==='home'||game.page==='wardrobe'
+    const moving = showcase || playing || showingBoard&&now-last>=120
     const dirty = game.revision !== previousRevision
-    if (!dirty && (!moving || (game.page === 'home' && now-last<32))) return
+    if (!dirty && (!moving || (showcase && now-last<32))) return
     const dt = last ? Math.min(.12,Math.max(0,(now-last)/1000)) : 0
     if(playing&&last)quality.sample((now-last)/1000)
     last = now
     game.advance(dt)
     video.cues=prefs.cues; video.camera=prefs.camera
     const state=game.state
+    if(!game.fitting)stage.lineup(prefs.outfit,game.me,game.net.room?.seats)
     if (state) {
       if (game.net.room && round!==game.net.room.round) {
         round=game.net.room.round
@@ -228,7 +232,7 @@ export function mountTouch(host: TouchHost) {
       else audio(() => sound.observe(state,game.team,game.training))
     } else {
       round=-1
-      stage.home(dt,game.rules)
+      stage.home(dt,game.rules,game.fitting?previewArea(layout,game.fitting):undefined)
     }
     overlay.draw(stage,game,layout,now)
     previousRevision = game.revision

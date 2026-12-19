@@ -7,6 +7,7 @@ import { MemoryRecords, type RecordStore } from '../src/server/records'
 import { TouchGame } from '../src/touch/game'
 import { Layout, type Control } from '../src/touch/layout'
 import { emptyInput } from '../src/game/model'
+import { defaultOutfit, originals, type Outfit } from '../src/game/outfit'
 import { pack } from '../src/game/frames'
 import { Match } from '../src/game/sim'
 import { canStart, friendCodePattern, type ServerMessage } from '../src/game/protocol'
@@ -72,8 +73,8 @@ test('cloud entry requires the configured app and WeChat identity, LAN and previ
   assert.equal((await fetch(base+'/')).status,404)
   const health=await fetch(base+'/healthz')
   assert.equal(await health.text(),'ok')
-  assert.equal(health.headers.get('x-badminton-version'),'0.7.0')
-  assert.equal(health.headers.get('x-badminton-features'),'nicknames,arena')
+  assert.equal(health.headers.get('x-badminton-version'),'0.8.0')
+  assert.equal(health.headers.get('x-badminton-features'),'nicknames,arena,outfits')
   assert.equal(health.headers.get('x-badminton-records'),'off')
   assert.equal(await (await fetch('http://127.0.0.1:'+preview.port)).text(),'preview')
   await denied(cloud.port,{})
@@ -148,6 +149,70 @@ test('nicknames follow friends across cards, codes, team changes, lobby edits an
   await until('player reclaimed seat',()=>c.net.room?.countdown===3)
   assert.deepEqual(c.net.room?.seats.map(s=>s?.name),['蓝羽','小林','蓝羽·3','球友1'])
   assert.equal(c.game.canRename,false)
+})
+
+test('outfits follow the player through invitations, team changes, room edits, play and reconnect',async t=>{
+  const server=await startOnline({port:0,loopback:true,appId})
+  t.after(()=>server.close())
+  const a=mobile(server.port,'host'),b=mobile(server.port,'visitor'),c=mobile(server.port,'code')
+  const host:Outfit={...originals[1],skin:3}, guest:Outfit={...originals[3],racket:1}
+  a.game.prefs.outfit=host
+  b.game.prefs.outfit=guest
+  c.game.prefs.outfit=originals[2]
+  a.game.act('doubles');a.game.act('create')
+  await until('host in new room',()=>!!a.net.room?.outfits)
+  const {code,invite}=a.net.room!
+  b.game.openInvite({room:code,invite})
+  await until('invite',()=>!!b.net.room?.seats[1])
+  assert.deepEqual(b.net.room!.seats[0]?.outfit,host)
+  assert.deepEqual(b.net.room!.seats[1]?.outfit,guest)
+  b.game.act('seat-2');b.game.act('move-seat')
+  await until('outfit on the other team',()=>a.net.room?.seats[2]?.id===b.net.id&&b.net.me===2)
+  assert.deepEqual(a.net.room!.seats[2]?.outfit,guest)
+  c.join(code)
+  await until('code',()=>c.net.me===1&&!!a.net.room?.seats[1])
+  assert.deepEqual(a.net.room!.seats[1]?.outfit,originals[2])
+  a.game.act('fill')
+  await until('filled',()=>!!b.net.room?.seats[3]?.bot)
+  assert.equal(b.net.room!.seats[3]?.outfit,undefined)
+  b.game.act('ready')
+  await until('ready',()=>!!a.net.room?.seats[2]?.ready)
+  b.game.act('wardrobe');b.game.act('wear-orange');b.game.act('wear-jersey-2')
+  c.rename('小夏')
+  await until('peer changed',()=>b.net.room!.seats[1]?.name==='小夏')
+  assert.equal(b.game.page,'wardrobe')
+  assert.equal(b.game.fitting?.seat,3)
+  assert.deepEqual(a.net.room!.seats[2]?.outfit,guest)
+  b.game.act('wear-save')
+  const saved:Outfit={...guest,jersey:2}
+  await until('sent to everyone',()=>[a,b,c].every(p=>p.net.room?.seats[2]?.outfit?.jersey===2))
+  assert.equal(b.net.me,2)
+  assert.equal(c.net.room!.seats[2]?.ready,true)
+  assert.deepEqual(b.game.prefs.outfit,saved)
+  c.net.send({type:'dress',outfit:{...defaultOutfit,skin:-1} as unknown as Outfit})
+  await until('invalid IDs rejected',()=>c.net.notice.includes('装扮无效'))
+  const extra={type:'dress' as const,at:0,outfit:{...defaultOutfit,extra:'should-never-be-broadcast',speed:999}}
+  c.net.send(extra)
+  await until('only sender changed',()=>a.net.room?.seats[1]?.outfit?.character===0)
+  assert.deepEqual(a.net.room!.seats[0]?.outfit,host)
+  assert.deepEqual(a.net.room!.seats[1]?.outfit,defaultOutfit)
+  assert.doesNotMatch(JSON.stringify(a.messages),/should-never-be-broadcast/)
+  c.game.act('ready')
+  await until('all ready',()=>canStart(a.net.room!))
+  b.game.act('wardrobe');b.game.act('wear-reset')
+  a.game.act('begin')
+  await until('show court even if fitting',()=>[a,b,c].every(p=>p.game.page==='playing'))
+  assert.equal(b.game.fitting,undefined)
+  assert.deepEqual(b.game.prefs.outfit,saved)
+  b.net.send({type:'dress',outfit:defaultOutfit})
+  b.game.hide()
+  await until('holding',()=>!!a.net.room?.waiting.length)
+  b.net.show()
+  await until('reconnected',()=>b.net.room?.countdown===3)
+  for(const p of [a,b,c]){
+    assert.deepEqual(p.game.seats[2].outfit,saved)
+    assert.doesNotMatch(JSON.stringify(p.net.latest),/outfit|jersey|racket/)
+  }
 })
 
 test('invalid direct entries never reflect arbitrary input, reserved and case-folded names stay distinct',async t=>{
@@ -387,6 +452,7 @@ async function pair(t:import('node:test').TestContext,options:{grace?:number;sta
   t.after(()=>server.close())
   const stored=memory()
   const a=mobile(server.port,'server',undefined,'蓝羽'), b=mobile(server.port,'returner',stored,'小林')
+  b.game.prefs.outfit={...originals[2],skin:1,racket:3}
   a.game.act('create')
   await until('room open',()=>a.game.page==='lobby')
   const code=a.net.room!.code
@@ -512,6 +578,7 @@ test('a temporary substitute gives control back, including the actual simulation
   assert.equal(b.net.host,true)
   assert.equal(original.bot,2)
   assert.equal(b.net.room?.seats[0]?.bot,2)
+  assert.equal(b.net.room?.seats[0]?.outfit,undefined)
   await until('temporary player can move',()=>!b.net.frozen && table.game!.s.timer>.15)
   a.net.show()
   await until('reclaimed',()=>a.net.room?.countdown===3 && b.net.room?.seats[0]?.id===id)
@@ -519,6 +586,7 @@ test('a temporary substitute gives control back, including the actual simulation
   assert.equal(a.net.id,id)
   assert.equal(a.net.room?.seats[0]?.bot,0)
   assert.equal(b.net.room?.seats[0]?.name,'蓝羽')
+  assert.deepEqual(b.net.room?.seats[0]?.outfit,a.game.prefs.outfit)
   assert.equal(original.bot,0)
   assert.equal(b.net.room?.standIns,undefined)
   assert.equal(a.net.latest?.players[0].bot,0)
@@ -688,6 +756,7 @@ if(process.env.LONG_RECONNECT==='1')test('production hold, late return and hard 
   await until('21s: both counting',()=>early.a.net.room?.countdown===3&&early.b.net.room?.countdown===3)
   await until('24s: both playing',()=>!early.a.net.frozen&&!early.b.net.frozen)
   assert.equal(early.b.net.me,1)
+  assert.deepEqual(early.a.net.room?.seats[1]?.outfit,early.b.game.prefs.outfit)
   assert.equal(early.table.game!.s.players[1].bot,0)
   early.a.net.leave();early.b.net.leave()
   await waitTo(44)
@@ -696,11 +765,13 @@ if(process.env.LONG_RECONNECT==='1')test('production hold, late return and hard 
   assert.ok(Date.now()-start>=45000)
   await waitTo(51)
   assert.equal(late.table.game!.s.players[1].bot,2)
+  assert.equal(late.a.net.room?.seats[1]?.outfit,undefined)
   late.b.net.show()
   await until('51s: both counting',()=>late.a.net.room?.countdown===3&&late.b.net.room?.countdown===3)
   assert.equal(late.a.net.room?.countdownBot,undefined)
   assert.equal(late.b.game.returned,true)
   assert.equal(late.b.net.me,1)
+  assert.deepEqual(late.a.game.seats[1].outfit,late.b.game.prefs.outfit)
   assert.equal(late.table.game!.s.players[1].bot,0)
   await until('54s: both playing',()=>!late.a.net.frozen&&!late.b.net.frozen)
   late.a.net.leave();late.b.net.leave()
@@ -710,6 +781,7 @@ if(process.env.LONG_RECONNECT==='1')test('production hold, late return and hard 
   assert.equal(expired.table.standIns.size,1)
   await waitTo(121)
   assert.equal(expired.table.standIns.size,0)
+  assert.equal(expired.a.net.room?.seats[1]?.outfit,undefined)
   expired.b.net.show()
   assert.equal(expired.b.net.status,'idle')
   assert.match(expired.b.net.notice,/超时/)
@@ -769,7 +841,8 @@ test('quick doubles isolates strangers, keeps seats through reconnect and never 
   t.after(()=>server.close())
   const devices=['a','b','c','d'].map(name=>mobile(server.port,name,undefined,'私密昵称'))
   const [a,b]=devices
-  for(const {game} of devices){
+  for(const [i,{game}] of devices.entries()){
+    game.prefs.outfit=originals[i]
     game.act('back')
     game.act('arena')
     game.act('doubles')
@@ -790,6 +863,7 @@ test('quick doubles isolates strangers, keeps seats through reconnect and never 
   assert.equal(table.game!.rules.target,11)
   assert.equal(room.countdown,3)
   assert.deepEqual(room.seats.map(s=>s!.name),['球友1','球友2','球友3','球友4'])
+  for(const p of devices)assert.deepEqual(room.seats[p.net.me]?.outfit,p.game.prefs.outfit)
   assert.doesNotMatch(JSON.stringify(a.messages),/私密昵称|fake-player/)
   a.net.send({type:'pause',paused:true})
   a.net.send({type:'reset'})
@@ -842,11 +916,13 @@ test('ranked play requires player consent, settles once on a real final rally an
     game.act('back')
     await until('rank loaded',()=>!!game.arena.rating)
     assert.equal(game.arena.rating?.points,1000)
-    net.seek('ranked',false)
+    game.prefs.outfit=originals[net===a.net?3:2]
+    game.act('seek')
   }
   await until('ready check',()=>!!a.net.queue?.offer&&!!b.net.queue?.offer)
   a.net.confirm();b.net.confirm()
   await until('two on court',()=>devices.every(p=>p.game.page==='playing'))
+  for(const p of devices)assert.deepEqual(a.net.room!.seats[p.net.me]?.outfit,p.game.prefs.outfit)
   const table=server.hub.tables.get(a.net.room!.code)!
   const idle=mobile(server.port,'idle')
   idle.net.seek('quick',false)

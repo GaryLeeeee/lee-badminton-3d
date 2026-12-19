@@ -32,7 +32,7 @@ export async function startOnline(options: Options) {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET' && req.url === '/healthz') {
       res.writeHead(200, {'Content-Type':'text/plain','X-Badminton-Version':FRIEND_VERSION,
-        'X-Badminton-Features':options.records?'nicknames,records,arena':'nicknames,arena',
+        'X-Badminton-Features':options.records?'nicknames,records,arena,outfits':'nicknames,arena,outfits',
         'X-Badminton-Routing':router?'redis':'local',
         'X-Badminton-Records':options.records?.mode??'off'}).end('ok')
     } else if (req.method==='GET'&&req.url==='/readyz') {

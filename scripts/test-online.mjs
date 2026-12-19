@@ -31,6 +31,7 @@ async function device(port,user,boot={}) {
   p.on('pageerror',e=>errors.push(e.message))
   const sockets=new Map()
   const calls=[]
+  let looks=[]
   await p.exposeFunction('openRoomSocket',(key,settings)=>{
     calls.push(settings)
     const socket=new WebSocket('ws://127.0.0.1:'+port+settings.path,{headers:{
@@ -39,7 +40,11 @@ async function device(port,user,boot={}) {
     sockets.set(key,socket)
     const dispatch=(kind,data)=>p.evaluate(([id,kind,data])=>globalThis.notifySocket(id,kind,data),
       [key,kind,data]).catch(e=>{ if(!p.isClosed())errors.push(e.message) })
-    socket.on('message',buf=>dispatch('message',buf.toString()))
+    socket.on('message',buf=>{
+      const msg=JSON.parse(buf.toString())
+      if(msg.room?.seats)looks=msg.room.seats.map(s=>s?.outfit)
+      dispatch('message',buf.toString())
+    })
     socket.on('error',()=>dispatch('error'))
     socket.on('close',()=>{sockets.delete(key);dispatch('close')})
   })
@@ -126,7 +131,7 @@ async function device(port,user,boot={}) {
     assert.equal(initial,expected)
     await p.evaluate(()=>globalThis.probe.step())
   }
-  return {p,choose,wait,capture,calls,edit}
+  return {p,choose,wait,capture,calls,edit,looks:()=>looks}
 }
 
 async function playEleven(a,b,capture){
@@ -230,8 +235,10 @@ async function cloudSession() {
   await arenaSession(port)
   await recordSession(port,device)
   const a=await device(port,'home'), b=await device(port,'away')
+  await a.choose('装扮','小葵','小麦','夜翼','霓虹','星冠','保存装扮')
+  assert.equal(a.calls.length,0,'wardrobe works offline')
   await a.choose('好友对战','双打  2V2','5 分')
-  await a.wait('V0.7.0')
+  await a.wait('V0.8.0')
   await b.choose('对战设置','操作设置','45 帧','完成','完成')
   await a.capture('create')
   await a.edit('设置昵称','<script>')
@@ -278,9 +285,14 @@ async function cloudSession() {
   await a.wait('小林')
   await a.choose('机器人补齐')
   await b.wait('小满')
-  await b.choose('准备')
+  assert.deepEqual(b.looks()[0],{character:2,tone:2,jersey:3,racket:2,skin:3})
+  await b.choose('装扮','夏晴','疾电','青柠','新芽')
+  await b.capture('away-preview')
+  await b.choose('保存装扮','准备')
   await a.wait('开始比赛')
   await a.capture('room')
+  assert.deepEqual(a.looks()[1],{character:1,tone:0,jersey:1,racket:1,skin:1})
+  assert.deepEqual(b.looks(),a.looks())
   for(const phone of [a,b]){
     assert.equal(phone.calls.length,phone===a?1:2)
     for(const call of phone.calls)assert.deepEqual(call,{config:{env:config.env},service:config.service,path:'/play'})
@@ -351,7 +363,11 @@ async function nicknameSession(port) {
   for(const [i,name] of names.entries()){
     const player=await device(port,'nick'+i)
     devices.push(player)
-    await player.choose('好友对战')
+    const looks=[
+      ['凌风','暖杏','疾电','青柠','新芽'],['阿焰','棕褐','经典','原装','原色'],
+      ['小葵','小麦','逐浪','霓虹','樱花'],['夏晴','浅桃','夜翼','黑金','星冠']
+    ]
+    await player.choose('装扮',...looks[i],'保存装扮','好友对战')
     await player.edit('设置昵称',name)
   }
   const [a,b,c,d]=devices
@@ -366,6 +382,7 @@ async function nicknameSession(port) {
   await a.wait('开始比赛')
   await b.wait(names[1]+'·2')
   await b.capture('long-lobby')
+  for(const p of devices)assert.deepEqual(p.looks().map(o=>o.character),[0,3,2,1])
   await a.choose('开始比赛')
   await Promise.all(devices.map(p=>p.wait('高远')))
   await a.capture('long-blue')
